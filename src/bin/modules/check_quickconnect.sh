@@ -32,13 +32,13 @@ dsm="$(synogetkeyvalue /etc.defaults/VERSION majorversion)"
 toolbox_conf=/var/packages/Syno_Toolbox/"${vardir}"/toolbox.conf
 
 #if [ "${1:-}" = check ]; then
-    enabled=$(/usr/syno/bin/synogetkeyvalue "$toolbox_conf" \
-        check_quickconnect_enabled 2>/dev/null | tr -d '"')
-    if [ "$enabled" != yes ]; then
-        echo " "  # Needed to prevent (no output) appearing on status line
-        exit 0
-    fi
-    # enabled: fall through and run the real check below
+#    enabled=$(/usr/syno/bin/synogetkeyvalue "$toolbox_conf" \
+#        check_quickconnect_enabled 2>/dev/null | tr -d '"')
+#    if [ "$enabled" != yes ]; then
+#        echo " "  # Needed to prevent (no output) appearing on status line
+#        exit 0
+#    fi
+#    # enabled: fall through and run the real check below
 #fi
 
 if [[ ! -f $relay_conf ]]; then

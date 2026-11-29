@@ -3,9 +3,10 @@ v1.0.41
   - Previously only worked for the Info and Tools tabs.
 - Updated the Failed Logins module so when DSM resets it's connection database recent failed logins aren't lost.
 - Updated the Packages tab to now show an error message if there is an error instead forever showing Loading...
+- Bug fix for Enable Secure Erase showing an error on non-x86_64 models.
 - Bug fix for the Packages tab never loading on DSM 6 (broken since v1.0.36).
 - Bug fix for Check QuickConnect in DSM 6 always showing "Error: Could not read QuickConnect state".
-- Bug fix for DSM 6 showing "WARNING: At risk of citical vulnerabilities..." when the latest DSM 6.2.4 is already installed.
+- Bug fix for DSM 6 showing "WARNING: At risk of critical vulnerabilities..." when the latest DSM 6.2.4 is already installed.
 
 v1.0.40
 - Added Enable Expansion Unit Secure Erase module for DSM 7.

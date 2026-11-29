@@ -305,7 +305,7 @@
       "run_args": [],
       "disable_args": ["--restore"],
       "check_args": ["--check"],
-      "requires": { "min_dsm_major": 7 },
+      "requires": { "min_dsm_major": 7, "arch": "x86_64" },
       "note": "DSM 6: Storage Manager stops responding until the secure erase finishes."
     },
     {

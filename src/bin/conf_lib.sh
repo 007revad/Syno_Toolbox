@@ -111,6 +111,7 @@ tb_model() {
 #   min_build      integer  - /etc.defaults/VERSION buildnumber >= value
 #   models         [string] - tb_model equals one of them (exact, case-insensitive)
 #   exists         [path]   - every path exists
+#   arch           [string] - tb_arch equals one of them (exact, case-insensitive)
 # If a value needed for a check can't be read (e.g. model unknown), the
 # requirement counts as unmet - safer to grey a toggle out than to let
 # something run on hardware it wasn't meant for.
@@ -132,6 +133,12 @@ tb_requirements_unmet() {
         m="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION buildnumber 2>/dev/null)"
         [[ "$m" =~ ^[0-9]+$ ]] || return 0
         (( m >= val )) || return 0
+    fi
+
+    val="$(jq -r '.arch // empty' <<< "$req")"
+    if [[ -n "$val" ]]; then
+        m="$(uname -m 2>/dev/null)"
+        [[ $m == "$val" ]] || return 0
     fi
 
     if jq -e '.models' <<< "$req" >/dev/null 2>&1; then

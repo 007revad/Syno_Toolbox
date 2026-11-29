@@ -64,6 +64,12 @@ if [[ $dsm -eq 6 ]]; then
     exit 0
 fi
 
+arch="$(uname -m)"
+if [[ $arch != "x86_64" ]]; then
+    echo "Only available for x86_64 CPUs (CPU is $arch)"
+    exit 0
+fi
+
 # Prevent Entware or user edited PATH causing issues
 # shellcheck disable=SC2155  # Declare and assign separately to avoid masking return values
 export PATH=$(echo "$PATH" | sed -e 's/\/opt\/bin:\/opt\/sbin://')
