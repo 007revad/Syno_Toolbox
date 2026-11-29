@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 
-scriptver="v1.1.0-toolbox"
+scriptver="v1.2.0-toolbox"
 #script=DSM_Version
 #repo="007revad/DSM_Version"
 scriptname=dsm_version
@@ -86,11 +86,13 @@ echo "$os_name $productversion$base$smallfixnumber_show"
 #MAP_URL="https://raw.githubusercontent.com/007revad/DSM_Version/main/dsm_version.map"
 #MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/refs/heads/main/dsm_version.map"
 MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/main/dsm_version.map"
+#MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/main/src/bin/modules/dsm_version.map"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAP_BUNDLED="${SCRIPT_DIR}/dsm_version.map"
 MAP_CACHE="${PKG_VAR_DIR}/synotoolbox_dsm_version_map"
 MAP_TS_FILE="${PKG_VAR_DIR}/synotoolbox_dsm_version_map_ts"
-MAP_TTL=86400        # 24h between downloads
+#MAP_TTL=86400        # 24h between downloads
+MAP_TTL=3600         # 1h between downloads
 MAP_RETRY=3600       # after a failed download, try again after 1h
 MAP_MAX_BYTES=65536  # reject anything bigger
 

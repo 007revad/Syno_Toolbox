@@ -90,6 +90,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  .tb-panel { display:none; height:100%; }',
             '  .tb-panel.tb-panel-active { display:block; }',
             '  .tb-iframe { width:100%; height:100%; min-height:400px; border:none; display:block; }',
+            '  .tb-inactive .tb-iframe { pointer-events:none; }',
             '  .tb-row { display:flex; align-items:flex-start; gap:12px; padding:10px 12px; border-bottom:1px solid #eee; }',
             '  .tb-row:last-child { border-bottom:none; }',
             '  .tb-row-main { flex:1 1 auto; }',
@@ -369,7 +370,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  <div class="tb-fl-backdrop">',
             '    <div class="tb-fl">',
             '      <div class="tb-fl-header"><span>Failed logins</span><button type="button" class="tb-fl-close" aria-label="Close">\u00d7</button></div>',
-            '      <div class="tb-fl-bar"><label>Order:</label> <select class="tb-fl-sort"><option value="time">Newest first</option><option value="ip">Group by IP address</option></select><span class="tb-fl-legend"></span>last 24 hr<span class="tb-fl-note"></span></div>',
+            '      <div class="tb-fl-bar"><label>Order:</label> <select class="tb-fl-sort"><option value="time">Newest first</option><option value="ip">Group by IP address</option></select><span class="tb-fl-legend"></span>last&nbsp;24&nbsp;hr<span class="tb-fl-note"></span></div>',
             '      <div class="tb-fl-body"></div>',
             '    </div>',
             '  </div>',
@@ -519,7 +520,38 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         // ever reaching that listener.
         Ext.fly(el).on("selectstart", function(ev) { ev.stopPropagation(); });
 
+        // Click-to-front for iframe content (Packages, Snapshots, CPU Usage,
+        // Help, About). A click inside an iframe goes to the iframe's own
+        // document and never reaches DSM's window-activation handler in this
+        // document, so a partly covered window stays behind. While this
+        // window is inactive the "tb-inactive" class makes the iframes
+        // click-through (pointer-events:none); the click then lands on the
+        // element underneath, bubbles up as normal, and DSM brings the
+        // window to the front. Once active the class is removed and the
+        // iframes are interactive again.
+        this.tbBodyEl = el;
+        this.on("activate", this.tbMarkActive, this);
+        this.on("deactivate", this.tbMarkInactive, this);
+        // Clicking inside our own window (outside the iframes) means it is
+        // about to be, or already is, the active one.
+        Ext.fly(el).on("mousedown", this.tbMarkActive, this);
+        // Fallback in case activate/deactivate don't fire: a mousedown
+        // anywhere else in the DSM desktop document means another window
+        // or the desktop was clicked, so ours is no longer active.
+        this.tbDocMouseDown = (function(ev) {
+            if (this.el && !this.el.dom.contains(ev.getTarget())) { this.tbMarkInactive(); }
+        }).createDelegate(this);
+        Ext.getDoc().on("mousedown", this.tbDocMouseDown);
+
         this.loadState(true);
+    },
+
+    tbMarkActive: function() {
+        if (this.tbBodyEl) { Ext.fly(this.tbBodyEl).removeClass("tb-inactive"); }
+    },
+
+    tbMarkInactive: function() {
+        if (this.tbBodyEl) { Ext.fly(this.tbBodyEl).addClass("tb-inactive"); }
     },
 
     switchTab: function(category) {
@@ -721,8 +753,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         var reqId = (this.flReqId = (this.flReqId || 0) + 1);
         this.flRows = [];
         this.flTotal = 0;
+        this.flRecovered = 0;
         this.flSortEl.value = "time";
         this.flNoteEl.textContent = "";
+        this.flNoteEl.title = "";
         this.flBodyEl.textContent = "Loading\u2026";
         Ext.fly(this.flBackdrop).addClass("open");
 
@@ -741,6 +775,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             }
             this.flRows = data.rows;
             this.flTotal = data.total || data.rows.length;
+            this.flRecovered = data.recovered || 0;
             this.renderFailedLogins();
             // Entries can age out of the 24 hr window after the row was last
             // run. If the modal now disagrees with the row, refresh the row.
@@ -774,8 +809,18 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 return a.time < b.time ? 1 : (a.time > b.time ? -1 : 0);   // newest first within an IP
             });
         }
-        this.flNoteEl.textContent = this.flTotal > rows.length
+        var flNote = this.flTotal > rows.length
             ? "Showing latest " + rows.length + " of " + this.flTotal : "";
+        // Rows the Connection log no longer holds, recovered from Syno
+        // Toolbox's own history and Log Center's Settings History (see
+        // failed_logins.sh)
+        if (this.flRecovered > 0) {
+            flNote += (flNote ? ". " : "") + this.flRecovered + " recovered from history";
+        }
+        this.flNoteEl.textContent = flNote;
+        this.flNoteEl.title = this.flRecovered > 0
+            ? "DSM has reset its Connection log, so these older entries come from Syno Toolbox's own history and Log Center's Settings History. Settings History times are when Log Center detected the login, and for those entries Account exists is checked now."
+            : "";
 
         if (!rows.length) {
             this.flBodyEl.textContent = "No failed login attempts recorded";
@@ -815,7 +860,20 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     // completes.
     ensurePackagesLoaded: function() {
         if (this.pkgFrameWrap.firstChild) { return; }
+        if (this.pkgError) { this.showPackagesError(this.pkgError); return; }
         this.reloadPackagesPanel();
+    },
+
+    // Shown when the pkg_updates run failed. Without this the iframe's
+    // fallback page (a spinner, for "file not generated yet") is all that
+    // is ever displayed, so a failing pkg_updates.sh looks like an endless
+    // "Loading...". textContent, not innerHTML - the message is script output.
+    showPackagesError: function(msg) {
+        var div = document.createElement("div");
+        div.style.cssText = "height:100%;box-sizing:border-box;overflow:auto;padding:16px 24px;color:#c00;font-size:13px;white-space:pre-wrap;word-break:break-all;-webkit-user-select:text;-moz-user-select:text;-ms-user-select:text;user-select:text;";
+        div.textContent = "Package check failed: " + msg;
+        this.pkgFrameWrap.innerHTML = "";
+        this.pkgFrameWrap.appendChild(div);
     },
 
     // Shown immediately on Refresh, before the run's response comes
@@ -1301,8 +1359,16 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             }
         }
 
-        SYNO.SDS.Syno_Toolbox.apiCall("run", { module_id: "pkg_updates" }, (function() {
-            if (this.pkgFrameWrap && this.pkgFrameWrap.firstChild) { this.reloadPackagesPanel(); }
+        this.pkgError = "";
+        SYNO.SDS.Syno_Toolbox.apiCall("run", { module_id: "pkg_updates" }, (function(resp) {
+            if (!this.pkgFrameWrap) { return; }
+            if (resp && resp.success) {
+                if (this.pkgFrameWrap.firstChild) { this.reloadPackagesPanel(); }
+            } else {
+                // Remember it so a first visit to the tab shows it too
+                this.pkgError = (resp && resp.message) || "unknown error";
+                if (this.pkgFrameWrap.firstChild) { this.showPackagesError(this.pkgError); }
+            }
         }).createDelegate(this));
 
         SYNO.SDS.Syno_Toolbox.apiCall("getstate", {}, (function(resp) {
@@ -2172,6 +2238,13 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             var cpuIntervalEl = rowEl.querySelector(".tb-cpu-interval");
             if (cpuIntervalEl) { form[id + "_minute"] = cpuIntervalEl.value; }
         });
+
+        // failed_logins_history is a hidden scheduled module that has no row
+        // of its own: it follows the Failed Logins toggle, so its Task
+        // Scheduler entry exists exactly while Failed Logins is switched on
+        if (form.failed_logins_enabled !== undefined) {
+            form.failed_logins_history_enabled = form.failed_logins_enabled;
+        }
         return form;
     },
 
@@ -2294,6 +2367,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     },
 
     onClose: function() {
+        if (this.tbDocMouseDown) {
+            Ext.getDoc().un("mousedown", this.tbDocMouseDown);
+            this.tbDocMouseDown = null;
+        }
         SYNO.SDS.Syno_Toolbox.MainWindow.superclass.onClose.apply(this, arguments);
         this.doClose();
         return true;

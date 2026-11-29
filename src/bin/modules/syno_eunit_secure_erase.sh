@@ -17,6 +17,15 @@
 # Storage widgets, may stop responding (DSM 6 shows "Connection failed").
 # They recover when the secure erase finishes. Don't reboot while it runs.
 #
+# DSM 6 - support disabled. Tested on a DS1812+ (DSM 6.2.4) with a DX213:
+# the secure erase runs, but while it runs Storage Manager and the System
+# Health and Storage widgets stop responding until the secure erase finishes.
+# load_info blocks in the kernel on a write to the expansion unit's
+# syno_pm_gpio (SCSI command to the port multiplier, queued behind the
+# erase). Skipping SYNOEBoxIsPoweron in libsynostoragemgmt.so did not help
+# because SYNOEBoxInfoEnum in libhwcontrol.so.1 also reads that GPIO.
+# DSM 7.4.1 (DS720+) does not have this problem. 7.0 to 7.3 untested.
+#
 # DSM updates will undo the edits. Run the script again after updating DSM.
 #
 # To run in a shell (replace /volume1/scripts/ with path to script):
@@ -51,7 +60,7 @@ log() {
 }
 
 if [[ $dsm -eq 6 ]]; then
-    echo "Not available for DSM 6 yet"
+    echo "Not available for DSM 6 because Storage Manager freezes during the secure erase"
     exit 0
 fi
 

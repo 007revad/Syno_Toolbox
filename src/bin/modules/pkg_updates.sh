@@ -62,7 +62,10 @@ if [[ -n "$EXCLUSION" ]]; then
 else
     mapfile -t PACKAGES_TMP < <( synopkg list --name | sort )
 fi
-for p in "${PACKAGES_TMP[@]}"; do
+PACKAGES=()
+# ${arr[@]+"${arr[@]}"} instead of "${arr[@]}": DSM 6's older bash treats an
+# empty array as "unbound variable" under set -u and the script exits.
+for p in ${PACKAGES_TMP[@]+"${PACKAGES_TMP[@]}"}; do
     # Skip hidden system packages like SupportService, SynoAnalytics and SynoOnlinePack_v2
     install_type=$(synogetkeyvalue "/var/packages/${p}/INFO" install_type)
     if [[ $install_type != "system_hidden" ]]; then
@@ -95,12 +98,19 @@ MESSAGE_C+='<table>
 <tbody>'
 
 risk_count=0
-for ADVISORY in "${ADVISORIES[@]}"; do
+for ADVISORY in ${ADVISORIES[@]+"${ADVISORIES[@]}"}; do
     ADV_FUNC="${ADVISORY%%:*}"   # function prefix, e.g. php2shell
     ADV_NAME="${ADVISORY#*:}"    # display name, e.g. PHP2Shell
 
+    # An advisory listed in ADVISORIES but with its functions missing or
+    # commented out (e.g. Node2Shell) is skipped, not treated as an error.
+    if ! declare -F "${ADV_FUNC}_packages" >/dev/null || ! declare -F "${ADV_FUNC}_fixed" >/dev/null; then
+        echo "pkg_updates: advisory ${ADV_NAME}: ${ADV_FUNC}_packages/_fixed not defined - skipped" >> "$TOOLBOX_LOG"
+        continue
+    fi
+    ADV_PACKAGES=()
     mapfile -t ADV_PACKAGES < <( "${ADV_FUNC}_packages" )
-    for PACKAGE in "${ADV_PACKAGES[@]}"; do
+    for PACKAGE in ${ADV_PACKAGES[@]+"${ADV_PACKAGES[@]}"}; do
         [[ -f "/var/packages/${PACKAGE}/INFO" ]] || continue
         INSTALLED=$(synogetkeyvalue "/var/packages/${PACKAGE}/INFO" version)
         PACKAGE_NAME="$(synogetkeyvalue "/var/packages/${PACKAGE}/INFO" displayname)"
@@ -186,7 +196,7 @@ while IFS=$'\t' read -r pkg row; do
 done < <(curl -s "https://spkrepo.007daver.workers.dev/?package_update_channel=${UPDATE_CHANNEL}&unique=${UNIQUE_ENC}&build=${BUILD}&major=${MAJOR}&language=${LANGUAGE}&micro=${MICRO}&arch=${ARCH}&minor=${MINOR}&timezone=${TIMEZONE}&group_id=${GROUP_ID}&nano=${NANO}" | jq -r '.packages[] | "\(.package)\t\(tostring)"')
 
 count=0
-for PACKAGE in "${PACKAGES[@]}"; do
+for PACKAGE in ${PACKAGES[@]+"${PACKAGES[@]}"}; do
     # 'synopkg version' takes 0.3 seconds longer than `synogetkeyvalue "/var/packages/${PKG}/INFO" version`
     # For 48 packages (on a DS1812+) that's 14 seconds longer!
     #INSTALLED=$(synopkg version "$PACKAGE")

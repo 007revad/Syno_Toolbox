@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
+#
+# https://www.synology-forum.de/threads/nginx2root-sicherheitsluecke.142187/page-2
+#
 # Warn if HTTP/2 is enabled in DSM's nginx (nginx2root)
 #
 # Reads the config nginx has actually loaded (nginx -T), not the compiled-in modules.
@@ -15,7 +18,7 @@
 #     listen [::]:5071 default_server ssl http2;
 # and after disabling HTTP/2 shows nothing.
 
-scriptver="1.0.0-toolbox"
+scriptver="1.0.1-toolbox"
 
 nginx=/usr/bin/nginx
 sgkv=/usr/syno/bin/synogetkeyvalue

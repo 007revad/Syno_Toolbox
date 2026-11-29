@@ -65,16 +65,10 @@ jobs:
             echo "suffix=DSM-${current}" >> $GITHUB_OUTPUT
           fi
 
-      - name: Check if SPKs already exist in release
-        id: check_assets
-        run: |
-          existing=$(curl -s "https://api.github.com/repos/007revad/${REPO_NAME}/releases/tags/${{ steps.get_latest_tag.outputs.new_tag }}" \
-            | jq -r '.assets[].name' | grep -c '\.spk' || true)
-          echo "spk_count=$existing" >> $GITHUB_OUTPUT
-
       # Synology's own platform codes (kvmx64, rtd1296, ...) aren't
       # meaningful to someone picking a download - map to the arch
       # label people actually recognize.
+      # (Moved above the release check so the check can be per-arch.)
       - name: Map arch to display label
         id: arch_label
         run: |
@@ -86,6 +80,16 @@ jobs:
             *) echo "::error::No display label mapped for arch '${{ matrix.arch }}'"; exit 1 ;;
           esac
           echo "label=$label" >> $GITHUB_OUTPUT
+
+      # Per-arch check: only skip this job's build if the release already
+      # has spk files for THIS arch. That lets a single failed job be
+      # re-run (or the workflow be manually run) and only build what's missing.
+      - name: Check if this arch's SPKs already exist in release
+        id: check_assets
+        run: |
+          existing=$(curl -s "https://api.github.com/repos/007revad/${REPO_NAME}/releases/tags/${{ steps.get_latest_tag.outputs.new_tag }}" \
+            | jq -r '.assets[].name' | grep -c "^${SPK_PREFIX}-${{ steps.arch_label.outputs.label }}-.*\.spk$" || true)
+          echo "spk_count=$existing" >> $GITHUB_OUTPUT
 
       # NEW: what actually goes in INFO's arch= field
       - name: Map arch to INFO install-arch list
@@ -175,6 +179,22 @@ jobs:
             echo "::error::openSeaChest_PowerControl doesn't look like '$expect_arch' (got: $file_out) - wrong binary was selected"
             exit 1
           fi
+
+      # Bundle the latest dsm_version.map (as of release time) in the spk,
+      # rather than whatever copy happened to be committed in src/bin/modules.
+      - name: Download latest dsm_version.map
+        if: steps.check_assets.outputs.spk_count == '0'
+        run: |
+          set -euo pipefail
+          mkdir -p src/bin/modules
+          curl -fsSL --retry 3 --retry-delay 5 \
+            "https://raw.githubusercontent.com/007revad/${REPO_NAME}/main/dsm_version.map" \
+            -o src/bin/modules/dsm_version.map
+          if [ ! -s src/bin/modules/dsm_version.map ]; then
+            echo "::error::Downloaded dsm_version.map is missing or empty"
+            exit 1
+          fi
+          ls -l src/bin/modules/dsm_version.map
 
       - name: Version-stamp main.js filename
         # Also edits config to match new main.js file name

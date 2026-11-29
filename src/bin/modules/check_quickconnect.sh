@@ -8,16 +8,30 @@
 #   synorelayd.conf  .service[] ids dsm_portal*   = derived list, drops the 3
 #                                                   dsm_portal* ids when DSM is unticked
 #
+# DSM 6 (verified on Webber): synorelayd.conf has no "quickconnect" key and
+# synorelayd.conf, services.conf and misc.conf are identical with QuickConnect
+# enabled or disabled. Diffing /usr/syno/etc and /etc found the setting in
+#   /usr/syno/etc/synoservice.override/synorelayd.cfg  {"auto_start":"yes"|"no"}
+# (/tmp/.synorelayd.status, which holds the daemon's "pid", also only exists while
+# QuickConnect is running, and is used as a fallback if the override file is missing.)
+# services.conf has the same layout as DSM 7, so the DSM checkbox check is unchanged.
+#
 # Prints a state token on the first line (language independent), then a message.
 # Exit codes: 0 = no exposure, 1 = DSM reachable via QuickConnect, 2 = unknown
 
-scriptver="1.0.0-toolbox"
+scriptver="1.0.2-toolbox"
 
 dir=${QC_DIR:-/usr/syno/etc/synorelayd}
 relay_conf="$dir/synorelayd.conf"
 services_conf="$dir/services.conf"
+status_file=${QC_STATUS:-/tmp/.synorelayd.status}
+svc_cfg=${QC_SVC_CFG:-/usr/syno/etc/synoservice.override/synorelayd.cfg}
 
-if [ "${1:-}" = check ]; then
+dsm="$(synogetkeyvalue /etc.defaults/VERSION majorversion)"
+[ "$dsm" -ge 7 ] && vardir=var || vardir=etc
+toolbox_conf=/var/packages/Syno_Toolbox/"${vardir}"/toolbox.conf
+
+#if [ "${1:-}" = check ]; then
     enabled=$(/usr/syno/bin/synogetkeyvalue "$toolbox_conf" \
         check_quickconnect_enabled 2>/dev/null | tr -d '"')
     if [ "$enabled" != yes ]; then
@@ -25,7 +39,7 @@ if [ "${1:-}" = check ]; then
         exit 0
     fi
     # enabled: fall through and run the real check below
-fi
+#fi
 
 if [[ ! -f $relay_conf ]]; then
     #echo "unknown"
@@ -34,6 +48,29 @@ if [[ ! -f $relay_conf ]]; then
 fi
 
 qc_enabled=$(jq -r '.quickconnect.enabled | tostring' "$relay_conf" 2>/dev/null)
+
+if [[ $qc_enabled == "null" ]]; then
+    # No "quickconnect" key = DSM 6 layout.
+    # Primary: the synorelayd service override's auto_start ("yes"/"no").
+    qc_enabled=""
+    if [[ -f $svc_cfg ]]; then
+        case "$(jq -r '.auto_start' "$svc_cfg" 2>/dev/null)" in
+            yes) qc_enabled="true" ;;
+            no)  qc_enabled="false" ;;
+        esac
+    fi
+    # Fallback (override file missing or unreadable): runtime status file, and
+    # require the pid in it to still be running so a stale file is ignored.
+    if [[ -z $qc_enabled ]]; then
+        qc_enabled="false"
+        if [[ -f $status_file ]]; then
+            qc_pid=$(jq -r '.pid | tostring' "$status_file" 2>/dev/null)
+            if [[ $qc_pid =~ ^[0-9]+$ && -d /proc/$qc_pid ]]; then
+                qc_enabled="true"
+            fi
+        fi
+    fi
+fi
 
 if [[ $qc_enabled == "false" ]]; then
     #echo "qc_disabled"

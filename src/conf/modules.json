@@ -256,7 +256,7 @@
       "run_args": [],
       "disable_args": null,
       "check_args": null,
-      "note": "Info row with a real toggle: live:true + check_args:null means main.js runs it on load/Refresh while enabled and on toggle-on. toggle-failed-logins only adds the [View] button. trigger:on_save keeps run_boot_modules.sh from running it at package start."
+      "note": "Info row with a real toggle: live:true + check_args:null means main.js runs it on load/Refresh while enabled and on toggle-on. trigger:on_save keeps run_boot_modules.sh from running it at package start."
     },
     {
       "id": "fix_size_units",
@@ -305,7 +305,8 @@
       "run_args": [],
       "disable_args": ["--restore"],
       "check_args": ["--check"],
-      "requires": { "min_dsm_major": 6 }
+      "requires": { "min_dsm_major": 7 },
+      "note": "DSM 6: Storage Manager stops responding until the secure erase finishes."
     },
     {
       "id": "uninstall_active_insight",
