@@ -1,3 +1,7 @@
+v1.0.42
+- Updated "Check HTTP/2 in nginx" for DSM 6 to check DSM and virtual hosts separately.
+- Bug fix for DSM 6 showing "WARNING: HTTP/2 is enabled in DSM's nginx..." when nginx is actually enabled in a virtual host.
+
 v1.0.41
 - Changed so when the Syno Toolbox is partially hidden by another window clicking anywhere in any Syno Toolbox tab will bring it to the front.
   - Previously only worked for the Info and Tools tabs.

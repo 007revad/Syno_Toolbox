@@ -16,9 +16,17 @@
 # DSM 6.2.4: HTTP/2 enabled shows
 #     listen 5071 default_server ssl http2;
 #     listen [::]:5071 default_server ssl http2;
-# and after disabling HTTP/2 shows nothing.
+# in /etc/nginx/nginx.conf and after disabling HTTP/2 shows nothing there.
+#
+# DSM 6.2.4 Web Station virtual hosts can also enable HTTP/2 on their own, in
+# /etc/nginx/app.d/server.webstation-vhost.conf:
+#     listen      443 ssl http2;
+#     listen      [::]:443 ssl http2;
+# That is not controlled by the DSM Settings checkbox. Each virtual host has
+# its own 'HTTP/2' checkbox (Web Station > Virtual Host > Create/Edit > HTTPS
+# settings). The files that matched are listed to show where HTTP/2 is enabled.
 
-scriptver="1.0.1-toolbox"
+scriptver="1.1.0-toolbox"
 
 nginx=/usr/bin/nginx
 sgkv=/usr/syno/bin/synogetkeyvalue
@@ -45,16 +53,37 @@ fi
 #   listen ... http2;               (older nginx syntax)  - seen on DSM 6.2.4
 #   http2 on;                       (newer nginx syntax)  - not yet seen on DSM
 # http2_max_client_body_buffer_size etc. don't match any of these.
-if grep -vE '^[[:space:]]*#' <<< "$conf" | grep -qE \
-    -e '(^|[^[:alnum:]_])ssl_http2([^[:alnum:]_]|$)' \
-    -e '^[[:space:]]*listen[^;]*[[:space:]]http2([[:space:]]|;)' \
-    -e '^[[:space:]]*http2[[:space:]]+on[[:space:]]*;'
-then
+#
+# nginx -T precedes each config file with a "# configuration file <path>:"
+# line, so awk tracks the current file and prints the file of each match.
+matches="$(awk '
+    /^# configuration file / { file = $4; sub(/:$/, "", file); next }
+    /^[[:space:]]*#/ { next }
+    /(^|[^[:alnum:]_])ssl_http2([^[:alnum:]_]|$)/ ||
+    /^[[:space:]]*listen[^;]*[[:space:]]http2([[:space:]]|;)/ ||
+    /^[[:space:]]*http2[[:space:]]+on[[:space:]]*;/ {
+        print (file == "" ? "(unknown file)" : file)
+    }
+' <<< "$conf" | sort -u)"
+
+if [[ -n $matches ]]; then
     echo "WARNING: HTTP/2 is enabled in DSM's nginx"
     if [[ $dsm -ge 7 ]]; then
-        echo "Untick 'Enable HTTP/2' in Control Panel > Network > Connectivity"
-    elif [[ $dsm -eq 6 ]]; then
-        echo "Untick 'Enable HTTP/2' in Control Panel > Network > DSM Settings"
+        echo "  Untick 'Enable HTTP/2' in Control Panel > Network > Connectivity"
+    else
+        if grep -qx '/etc/nginx/nginx.conf' <<< "$matches"; then
+            echo "  Untick 'Enable HTTP/2' in Control Panel > Network > DSM Settings"
+        fi
+        if grep -q 'server.webstation-vhost.conf' <<< "$matches"; then
+            echo "WARNING: HTTP/2 is enabled for one or more Web Station virtual hosts"
+            echo "  Untick 'HTTP/2' for each in Web Station > Virtual Host > Edit"
+        fi
+    fi
+    if [[ $dsm -le 6 ]]; then
+        echo -e "\nHTTP/2 found enabled in:"
+        while IFS= read -r file; do
+            echo "  $file"
+        done <<< "$matches"
     fi
 else
     echo "HTTP/2 is disabled in DSM's nginx"
