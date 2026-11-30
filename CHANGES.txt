@@ -1,4 +1,5 @@
 v1.0.42
+- Updated "Check HTTP/2 in nginx" to check for other nginx conf files containing HTTP/2.
 - Updated "Check HTTP/2 in nginx" for DSM 6 to check DSM and virtual hosts separately.
 - Bug fix for DSM 6 showing "WARNING: HTTP/2 is enabled in DSM's nginx..." when nginx is actually enabled in a virtual host.
 

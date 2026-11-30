@@ -67,23 +67,34 @@ matches="$(awk '
 ' <<< "$conf" | sort -u)"
 
 if [[ -n $matches ]]; then
-    echo "WARNING: HTTP/2 is enabled in DSM's nginx"
-    if [[ $dsm -ge 7 ]]; then
-        echo "  Untick 'Enable HTTP/2' in Control Panel > Network > Connectivity"
-    else
-        if grep -qx '/etc/nginx/nginx.conf' <<< "$matches"; then
-            echo "  Untick 'Enable HTTP/2' in Control Panel > Network > DSM Settings"
+    dsmconf=/etc/nginx/nginx.conf
+    vhostconf=/etc/nginx/app.d/server.webstation-vhost.conf
+    other="$matches"  # matches not covered by the specific warnings below
+
+    # DSM's own 'Enable HTTP/2' setting (DSM 6 and 7)
+    if grep -qxF "$dsmconf" <<< "$matches"; then
+        echo "WARNING: HTTP/2 is enabled in DSM's nginx"
+        if [[ $dsm -ge 7 ]]; then
+            echo "Untick 'Enable HTTP/2' in Control Panel > Network > Connectivity"
+        else
+            echo "Untick 'Enable HTTP/2' in Control Panel > Network > DSM Settings"
         fi
-        if grep -q 'server.webstation-vhost.conf' <<< "$matches"; then
-            echo "WARNING: HTTP/2 is enabled for one or more Web Station virtual hosts"
-            echo "  Untick 'HTTP/2' for each in Web Station > Virtual Host > Edit"
-        fi
+        other="$(grep -vxF "$dsmconf" <<< "$other")"
     fi
-    if [[ $dsm -le 6 ]]; then
-        echo -e "\nHTTP/2 found enabled in:"
+
+    # DSM 6 Web Station virtual hosts have their own 'HTTP/2' checkbox
+    if [[ $dsm -le 6 ]] && grep -qxF "$vhostconf" <<< "$matches"; then
+        echo "WARNING: HTTP/2 is enabled for one or more Web Station virtual hosts"
+        echo "Untick 'HTTP/2' for each in Web Station > Virtual Host > Edit"
+        other="$(grep -vxF "$vhostconf" <<< "$other")"
+    fi
+
+    # Any other file that enables HTTP/2
+    if [[ -n $other ]]; then
+        echo "WARNING: HTTP/2 found enabled in:"
         while IFS= read -r file; do
             echo "  $file"
-        done <<< "$matches"
+        done <<< "$other"
     fi
 else
     echo "HTTP/2 is disabled in DSM's nginx"
