@@ -1,3 +1,11 @@
+v1.0.43
+- Added OAuth Service to "Package at Risk" table in Packages tab.
+- Updated "Check QuickConnect" to warn if QuickConnect relay is enabled, which bypasses DSM firewall and GeoIP rules.
+- Updated "Check HTTP/2 in nginx" for DSM 6 to check for reverse proxies with HTTP/2 enabled.
+- Updated "Check HTTP/2 in nginx" for DSM 6 to check for packages in Application Portal with HTTP/2 enabled.
+- Updated "Check HTTP/2 in nginx" for DSM 6 to show how many virtual hosts have HTTP/2 enabled.
+- Updated "Check HTTP/2 in nginx" for DSM 6 to show "HTTP/2 is disabled in all Virtual Hosts" if there are virtual hosts and none have HTTP/2 enabled.
+
 v1.0.42
 - Updated "Check HTTP/2 in nginx" to check for other nginx conf files containing HTTP/2.
 - Updated "Check HTTP/2 in nginx" for DSM 6 to check DSM and virtual hosts separately.

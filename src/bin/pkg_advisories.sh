@@ -23,6 +23,7 @@ ADVISORIES=(
     "php2shell:PHP2Shell"
     "node2shell:Node2Shell"
     "plex2shell:Plex2Shell"
+    "oauth:OAuth vulnerability"
 )
 
 #------------------------------------------------------------------------------
@@ -104,9 +105,34 @@ plex2shell_fixed() {
             elif [[ "$BUILD" -ge 64890 ]]; then echo "1.43.5.11079-700011079"  # DSM 7.0, 7.1 and 7.2
             fi ;;
         "Plex Media Server")
-            if   [[ "$BUILD" -ge 7321 ]]; then echo "1.43.5.11079-b3b13e506"  # DSM 6.0 to 6.2.4
+            if   [[ "$BUILD" -ge 7321 ]]; then echo "1.43.5.11079-b3b13e506"   # DSM 6.0 to 6.2.4
             fi ;;
     esac
 }
 
+
+#------------------------------------------------------------------------------
+# OAuth (Synology-SA-26:21)
+# https://www.synology.com/en-eu/company/news/article/NGINX
+# https://www.synology.com/en-au/security/advisory/Synology_SA_26_20
+# https://www.synology.com/en-au/security/advisory/Synology_SA_26_21
+# https://www.synology.com/en-global/security/advisory
+#------------------------------------------------------------------------------
+
+oauth_packages() {
+    printf '%s\n' OAuthService "OAuth Service"
+}
+
+oauth_fixed() {
+    case "$1" in
+        OAuthService)
+            if   [[ "$BUILD" -ge 81180 ]]; then echo "2.0.0-0317"  # DSM 7.3 and above
+            elif [[ "$BUILD" -ge 64890 ]]; then echo "1.1.6-0113"  # DSM 7.2
+            elif [[ "$BUILD" -ge 41805 ]]; then echo "1.1.2-0072"  # DSM 7.0 and 7.1
+            fi ;;
+    esac
+}
+
+
+# Remember to update ADVISORIES array at the top when adding new functions
 

@@ -26,7 +26,7 @@
 # its own 'HTTP/2' checkbox (Web Station > Virtual Host > Create/Edit > HTTPS
 # settings). The files that matched are listed to show where HTTP/2 is enabled.
 
-scriptver="1.1.0-toolbox"
+scriptver="1.2.0-toolbox"
 
 nginx=/usr/bin/nginx
 sgkv=/usr/syno/bin/synogetkeyvalue
@@ -69,6 +69,7 @@ matches="$(awk '
 if [[ -n $matches ]]; then
     dsmconf=/etc/nginx/nginx.conf
     vhostconf=/etc/nginx/app.d/server.webstation-vhost.conf
+    rproxyconf=/etc/nginx/app.d/server.ReverseProxy.conf
     other="$matches"  # matches not covered by the specific warnings below
 
     # DSM's own 'Enable HTTP/2' setting (DSM 6 and 7)
@@ -84,9 +85,50 @@ if [[ -n $matches ]]; then
 
     # DSM 6 Web Station virtual hosts have their own 'HTTP/2' checkbox
     if [[ $dsm -le 6 ]] && grep -qxF "$vhostconf" <<< "$matches"; then
-        echo "WARNING: HTTP/2 is enabled for one or more Web Station virtual hosts"
-        echo "Untick 'HTTP/2' for each in Web Station > Virtual Host > Edit"
+        vhost_http2_qty="$(grep -c '"http2" : true' /var/packages/WebStation/etc/VirtualHost.json 2>/dev/null)"
+        if [[ $vhost_http2_qty -gt 1 ]]; then
+            echo "WARNING: HTTP/2 is enabled for $vhost_http2_qty Web Station virtual hosts"
+        else
+            echo "WARNING: HTTP/2 is enabled for $vhost_http2_qty Web Station virtual host"
+        fi
+        echo "Untick 'HTTP/2' for each virtual host in Web Station > Virtual Host > Edit"
         other="$(grep -vxF "$vhostconf" <<< "$other")"
+    fi
+
+    # DSM 6 Reverse Proxy rules have their own 'Enable HTTP/2' checkbox
+    if [[ $dsm -le 6 ]] && grep -qxF "$rproxyconf" <<< "$matches"; then
+        rproxy_http2_qty="$(grep -cE 'listen [0-9].*http2' "$rproxyconf" 2>/dev/null)"
+        if [[ $rproxy_http2_qty -gt 1 ]]; then
+            echo "WARNING: HTTP/2 is enabled for $rproxy_http2_qty Reverse Proxies"
+        else
+            echo "WARNING: HTTP/2 is enabled for $rproxy_http2_qty Reverse Proxy"
+        fi
+        echo "Untick 'Enable HTTP/2' for each reverse proxy in Control Panel > Application Portal > Reverse Proxy > Edit"
+        other="$(grep -vxF "$rproxyconf" <<< "$other")"
+    fi
+
+    # DSM 6 Application Portal apps have their own 'Enable HTTP/2' checkbox
+    if [[ $dsm -le 6 ]]; then
+        app_matches="$(grep -E '^/etc/nginx/app\.d/server\.[^/]+\.conf$' <<< "$other" | grep -vF 'server.webstation.conf')"
+        if [[ -n $app_matches ]]; then
+            app_names=""
+            while IFS= read -r f; do
+                name="${f##*/server.}"; name="${name%.conf}"
+                # Use the display name from AppPortal.json (e.g. "File Station")
+                # if there is one, otherwise the name from the nginx file name
+                appjson="/usr/syno/etc/packages/$name/AppPortal.json"
+                if [[ -f $appjson ]]; then
+                    display="$(sed -n 's/^[[:space:]]*"application"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$appjson" 2>/dev/null | head -n1)"
+                    if [[ -n $display ]]; then
+                        name="$display"
+                    fi
+                fi
+                app_names="${app_names:+$app_names, }$name"
+                other="$(grep -vxF "$f" <<< "$other")"
+            done <<< "$app_matches"
+            echo "WARNING: HTTP/2 is enabled in Application Portal for: $app_names"
+            echo "Untick 'Enable HTTP/2' for each in Control Panel > Application Portal > Application > Edit"
+        fi
     fi
 
     # Any other file that enables HTTP/2
@@ -98,6 +140,13 @@ if [[ -n $matches ]]; then
     fi
 else
     echo "HTTP/2 is disabled in DSM's nginx"
+    if [[ $dsm -le 6 ]] && /usr/syno/bin/synopkg is_onoff WebStation >/dev/null 2>&1; then
+        # Web Station is installed and running
+        vhost_qty="$(grep -c '"http2"' /var/packages/WebStation/etc/VirtualHost.json 2>/dev/null)"
+        if [[ -n $vhost_qty ]] && [[ $vhost_qty -gt 0 ]]; then
+            echo "HTTP/2 is disabled in all Virtual Hosts"
+        fi
+    fi
 fi
 
 exit 0

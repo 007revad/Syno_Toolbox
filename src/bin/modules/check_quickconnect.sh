@@ -7,6 +7,7 @@
 #   services.conf    id "dsm_portal" .enabled     = "DSM" checkbox
 #   synorelayd.conf  .service[] ids dsm_portal*   = derived list, drops the 3
 #                                                   dsm_portal* ids when DSM is unticked
+#   misc.conf        id "dsm_portal" .enabled     = "Enable QuiCConnect relay service" checkbox
 #
 # DSM 6 (verified on Webber): synorelayd.conf has no "quickconnect" key and
 # synorelayd.conf, services.conf and misc.conf are identical with QuickConnect
@@ -24,6 +25,7 @@ scriptver="1.0.2-toolbox"
 dir=${QC_DIR:-/usr/syno/etc/synorelayd}
 relay_conf="$dir/synorelayd.conf"
 services_conf="$dir/services.conf"
+misc_conf="$dir/misc.conf"
 status_file=${QC_STATUS:-/tmp/.synorelayd.status}
 svc_cfg=${QC_SVC_CFG:-/usr/syno/etc/synoservice.override/synorelayd.cfg}
 
@@ -42,7 +44,6 @@ toolbox_conf=/var/packages/Syno_Toolbox/"${vardir}"/toolbox.conf
 #fi
 
 if [[ ! -f $relay_conf ]]; then
-    #echo "unknown"
     echo "QuickConnect config not found"
     exit 2
 fi
@@ -73,11 +74,9 @@ if [[ $qc_enabled == "null" ]]; then
 fi
 
 if [[ $qc_enabled == "false" ]]; then
-    #echo "qc_disabled"
     echo "QuickConnect is disabled"
     exit 0
 elif [[ $qc_enabled != "true" ]]; then
-    #echo "unknown"
     echo "Could not read QuickConnect state"
     exit 2
 fi
@@ -98,18 +97,27 @@ if [[ $dsm_enabled != "true" && $dsm_enabled != "false" ]]; then
     elif jq -e '.service | type == "array"' "$relay_conf" >/dev/null 2>&1; then
         dsm_enabled="false"
     else
-        #echo "unknown"
         echo "QuickConnect is enabled but the DSM access setting could not be read"
         exit 2
     fi
 fi
 
-if [[ $dsm_enabled == "true" ]]; then
-    #echo "dsm_exposed"
-    echo "WARNING: DSM access via QuickConnect is enabled"
+# misc.conf (the relay checkbox).
+# Not using jq's // operator because it treats false as missing.
+relay_enabled=""
+if [[ -f $misc_conf ]]; then
+    relay_enabled=$(jq -e '.relay_tunnel.relay_enabled' "$misc_conf" 2>/dev/null)
+fi
+
+if [[ $dsm_enabled == "true" ]] || [[ $relay_enabled == "true" ]]; then
+    if [[ $dsm_enabled == "true" ]]; then
+        echo "WARNING: DSM access via QuickConnect is enabled"
+    fi
+    if [[ $relay_enabled == "true" ]]; then
+        echo "WARNING: QuickConnect relay is enabled which bypasses DSM firewall and GeoIP rules"
+    fi
     exit 0
 fi
 
-#echo "dsm_off"
-echo "QuickConnect is enabled. DSM access via QuickConnect is disabled"
+echo "QuickConnect is enabled. DSM access via QuickConnect is disabled. QuickConnect relay is disabled"
 exit 0
