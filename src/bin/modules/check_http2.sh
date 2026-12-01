@@ -66,10 +66,11 @@ matches="$(awk '
     }
 ' <<< "$conf" | sort -u)"
 
+dsmconf=/etc/nginx/nginx.conf
+vhostconf=/etc/nginx/app.d/server.webstation-vhost.conf
+rproxyconf=/etc/nginx/app.d/server.ReverseProxy.conf
+
 if [[ -n $matches ]]; then
-    dsmconf=/etc/nginx/nginx.conf
-    vhostconf=/etc/nginx/app.d/server.webstation-vhost.conf
-    rproxyconf=/etc/nginx/app.d/server.ReverseProxy.conf
     other="$matches"  # matches not covered by the specific warnings below
 
     # DSM's own 'Enable HTTP/2' setting (DSM 6 and 7)
@@ -140,11 +141,27 @@ if [[ -n $matches ]]; then
     fi
 else
     echo "HTTP/2 is disabled in DSM's nginx"
-    if [[ $dsm -le 6 ]] && /usr/syno/bin/synopkg is_onoff WebStation >/dev/null 2>&1; then
-        # Web Station is installed and running
-        vhost_qty="$(grep -c '"http2"' /var/packages/WebStation/etc/VirtualHost.json 2>/dev/null)"
-        if [[ -n $vhost_qty ]] && [[ $vhost_qty -gt 0 ]]; then
-            echo "HTTP/2 is disabled in all Virtual Hosts"
+
+    if [[ $dsm -le 6 ]]; then
+        # Virtual Hosts
+        if /usr/syno/bin/synopkg is_onoff WebStation >/dev/null 2>&1; then
+            # Web Station is installed and running
+            vhost_qty="$(grep -c '"http2"' /var/packages/WebStation/etc/VirtualHost.json 2>/dev/null)"
+            if [[ -n $vhost_qty ]] && [[ $vhost_qty -gt 0 ]]; then
+                echo "HTTP/2 is disabled in all Virtual Hosts"
+            fi
+        fi
+
+        # Reverse Proxies
+        rproxy_qty="$(grep -cE 'listen [0-9]' "$rproxyconf" 2>/dev/null)"
+        if [[ -n $rproxy_qty ]] && [[ $rproxy_qty -gt 0 ]]; then
+            echo "HTTP/2 is disabled in all Reverse Proxies"
+        fi
+
+        # Application Portal apps
+        app_qty="$(grep -l '"http2"' /usr/syno/etc/packages/*/AppPortal.json 2>/dev/null | wc -l)"
+        if [[ $app_qty -gt 0 ]]; then
+            echo "HTTP/2 is disabled in all Application Portal apps"
         fi
     fi
 fi
