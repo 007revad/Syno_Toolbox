@@ -129,6 +129,7 @@ oauth_fixed() {
             if   [[ "$BUILD" -ge 81180 ]]; then echo "2.0.0-0317"  # DSM 7.3 and above
             elif [[ "$BUILD" -ge 64890 ]]; then echo "1.1.6-0113"  # DSM 7.2
             elif [[ "$BUILD" -ge 41805 ]]; then echo "1.1.2-0072"  # DSM 7.0 and 7.1
+            elif [[ "$BUILD" -ge 7321 ]]; then echo "none"         # DSM 6.0 to 6.2.4
             fi ;;
     esac
 }

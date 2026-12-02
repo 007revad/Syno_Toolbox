@@ -153,7 +153,22 @@ for pkg in /var/packages/*; do
     PACKAGE_VERSION="$(/usr/syno/bin/synogetkeyvalue "${pkg}/INFO" version)"
     if [[ -f "${pkg}/startFailed" ]]; then
         STATUS_JSON="$(synopkg status "$PKG_ID" 2>/dev/null || true)"
-        REASON="$(jq -r '.aspect.error.status_description // .aspect.active.status_description // "unknown reason"' <<< "$STATUS_JSON")"
+        REASON=""
+        if [[ "$STATUS_JSON" == "{"* ]]; then
+            # DSM 7 returns JSON
+            REASON="$(jq -r '.aspect.error.status_description // .aspect.active.status_description // "unknown reason"' <<< "$STATUS_JSON" 2>/dev/null || true)"
+        elif [[ -n "$STATUS_JSON" ]]; then
+            # DSM 6 returns plain text:
+            # "<pkg> package is stopped"
+            # "Status: [3]"
+            first_line="${STATUS_JSON%%$'\n'*}"
+            #REASON="Package ${first_line#* package }"
+            REASON="${first_line}"
+            if [[ "$STATUS_JSON" == *$'\n'* ]]; then
+                REASON+=" (${STATUS_JSON#*$'\n'})"
+            fi
+        fi
+        [[ -z "$REASON" ]] && REASON="unknown reason"
         echo "$PACKAGE_NAME $PACKAGE_VERSION $REASON"
         MESSAGE_A+='<tr><td class="no-wrap">'"$PACKAGE_NAME"'</td><td class="no-wrap">'"$PACKAGE_VERSION"'</td><td class="notes">'"$REASON"'</td></tr>'
         count=$((count +1))

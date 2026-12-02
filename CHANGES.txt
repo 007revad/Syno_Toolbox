@@ -1,3 +1,7 @@
+v1.0.44
+- Updated OAuth Service check in "Package at Risk" table in Packages tab for DSM 6.
+- Bug fix for Packages tab showing "Package check failed: parse error" in DSM 6 when there are broken packages.
+
 v1.0.43
 - Added OAuth Service to "Package at Risk" table in Packages tab.
 - Updated "Check QuickConnect" to warn if QuickConnect relay is enabled, which bypasses DSM firewall and GeoIP rules.
