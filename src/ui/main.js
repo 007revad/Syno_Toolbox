@@ -1427,7 +1427,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         // toggle-wol-selector is the same story for a different reason:
         // it's a one-shot "send now" action fired by its own button, not
         // a persistent enabled/disabled state, so the toggle is unused.
-        var toggleHiddenClass = ((mod.live === true && hasCheckArgs) || mod.control === "toggle-wol-selector" || mod.control === "toggle-password-prompt") ? " tb-toggle-hidden" : "";
+        var toggleHiddenClass = ((mod.live === true && hasCheckArgs) || mod.control === "toggle-wol-selector" || mod.control === "toggle-password-prompt" || mod.control === "vmm-resource-limits") ? " tb-toggle-hidden" : "";
         // "requires" not met on this NAS/DSM (see getstate in
         // synotoolbox_api.sh): the row still renders, and its check
         // output explains why, but the toggle can't be turned on.
@@ -1452,6 +1452,11 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     renderControls: function(mod) {
         var f = mod.current_fields || {};
         switch (mod.control) {
+
+            case "vmm-resource-limits":
+                return this.renderVmmLimit("vmm_cpu_commit_ratio", "CPU commit ratio", "Basic 2× / Pro 4×") +
+                    this.renderVmmLimit("max_networks", "Maximum virtual networks", "Basic 4 / Pro 4096") +
+                    '<div>These undocumented settings do not increase physical hardware capacity.</div>';
 
             case "toggle-schedule":
                 return this.renderHourSelect(mod.schedule && mod.schedule.default_repeat_hour, f.hour);
@@ -1544,6 +1549,91 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '</div>';
     },
 
+    renderVmmLimit: function(key, label, defaults) {
+        return '<div class="tb-vmm-limit" data-key="' + key + '" style="width:100%;">' +
+            '<label>' + label + ' <input type="text" inputmode="numeric" maxlength="10" ' +
+            'placeholder="Automatic" style="width:90px;" disabled></label> ' +
+            '<button type="button" class="tb-vmm-apply" disabled>Apply</button> ' +
+            '<button type="button" class="tb-vmm-restore" disabled>Restore automatic</button> ' +
+            '<span class="tb-vmm-current"></span> <span>(' + defaults + ')</span></div>';
+    },
+
+    wireVmmLimits: function(rowEl) {
+        var moduleId = "vmm_resource_limits";
+        var status = rowEl.querySelector('[data-result-for="' + moduleId + '"]');
+        var controls = rowEl.querySelectorAll(".tb-vmm-limit input, .tb-vmm-limit button");
+        var limits = rowEl.querySelectorAll(".tb-vmm-limit");
+
+        function setDisabled(disabled) {
+            Ext.each(controls, function(control) { control.disabled = disabled; });
+        }
+
+        function displayState(resp, changedKey) {
+            if (!resp || !resp.success) {
+                status.textContent = (resp && resp.message) || "Could not read the VMM configuration.";
+                if (changedKey) { setDisabled(false); }
+                return;
+            }
+            var state;
+            try {
+                state = Ext.decode(resp.result);
+            } catch (e) {
+                status.textContent = "Could not read the VMM configuration.";
+                if (changedKey) { setDisabled(false); }
+                return;
+            }
+            Ext.each(limits, function(limit) {
+                var key = limit.getAttribute("data-key");
+                var value = key === "vmm_cpu_commit_ratio" ? state.cpu_ratio : state.max_networks;
+                var custom = /^[1-9][0-9]*$/.test(value);
+                if (!changedKey || key === changedKey) {
+                    limit.querySelector("input").value = custom ? value : "";
+                }
+                limit.querySelector(".tb-vmm-current").textContent = custom ? "Custom: " + value :
+                    (value === "automatic" ? "Automatic" : "Invalid override");
+            });
+            var summary = changedKey ? "VMM configuration saved. " : "";
+            if (state.cpu_threads > 0) {
+                summary += "Logical CPU threads: " + state.cpu_threads + ". ";
+                if (/^[1-9][0-9]*$/.test(state.cpu_ratio)) {
+                    summary += "Calculated vCPU capacity: " + (state.cpu_threads * Number(state.cpu_ratio)) + ".";
+                } else if (state.cpu_ratio === "automatic") {
+                    summary += "Calculated vCPU capacity: Basic " + (state.cpu_threads * 2) +
+                        " / Pro " + (state.cpu_threads * 4) + ".";
+                }
+            }
+            status.textContent = summary;
+            setDisabled(false);
+        }
+
+        Ext.each(limits, function(limit) {
+            var key = limit.getAttribute("data-key");
+            var input = limit.querySelector("input");
+            function update(value) {
+                setDisabled(true);
+                status.textContent = "Saving VMM configuration\u2026";
+                SYNO.SDS.Syno_Toolbox.apiCall("run", {
+                    module_id: moduleId, vmm_key: key, vmm_value: value
+                }, "POST", function(resp) { displayState(resp, key); });
+            }
+            Ext.fly(limit.querySelector(".tb-vmm-apply")).on("click", function() {
+                if (!/^[1-9][0-9]{0,9}$/.test(input.value) || Number(input.value) > 2147483647) {
+                    status.textContent = "Enter a whole number from 1 to 2147483647.";
+                    input.focus();
+                    return;
+                }
+                update(input.value);
+            });
+            Ext.fly(limit.querySelector(".tb-vmm-restore")).on("click", function() {
+                update("automatic");
+            });
+        });
+        status.textContent = "Checking VMM configuration\u2026";
+        SYNO.SDS.Syno_Toolbox.apiCall("check", { module_id: moduleId }, function(resp) {
+            displayState(resp);
+        });
+    },
+
     renderHourSelect: function(defaultHour, currentHour) {
         var selectedHour = parseInt(currentHour, 10) || defaultHour || 6;
         var opts = "";
@@ -1591,6 +1681,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             var moduleId = rowEl.getAttribute("data-module-id");
             if (moduleId === "cpu_usage") { return; } // wired once in onAfterRender + applyCPUUsageState - see refreshCPUUsageDisplay's comment for why it opts out of the generic live-module run-on-toggle logic below
             var mod = this.findModule(moduleId);
+            if (mod && mod.control === "vmm-resource-limits") {
+                this.wireVmmLimits(rowEl);
+                return;
+            }
             var checkbox = rowEl.querySelector(".tb-enabled");
             var hasCheckArgs = !!(mod && mod.check_args && mod.check_args !== null);
 
@@ -2166,6 +2260,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         var rows = this.listEl.querySelectorAll(".tb-row");
         Ext.each(rows, function(rowEl) {
             var id = rowEl.getAttribute("data-module-id");
+            if (id === "vmm_resource_limits") { return; }
             var checkbox = rowEl.querySelector(".tb-enabled");
             form[id + "_enabled"] = checkbox.checked ? "yes" : "no";
 

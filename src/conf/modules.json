@@ -416,6 +416,18 @@
       "note": "Confirmed positional CLI: syno_shr_switch.sh <shr|raidgrp> [raidf1]. raidf1 is an optional 2nd positional arg. The placeholder substitution always passes 2 args - when RAID F1 isn't checked, {raidf1} resolves to an empty string rather than being omitted entirely."      
     },
     {
+      "id": "vmm_resource_limits",
+      "category": "tools",
+      "name": "VMM Resource Limits",
+      "control": "vmm-resource-limits",
+      "script": "bin/modules/vmm_resource_limits.sh",
+      "trigger": "on_save",
+      "live": false,
+      "run_args": ["update"],
+      "disable_args": null,
+      "check_args": ["check"]
+    },
+    {
       "id": "restore_fan_speed",
       "category": "tools",
       "name": "Restore RS3621 Fan Speed",
