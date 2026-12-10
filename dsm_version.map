@@ -59,6 +59,7 @@
 # DSM 7.2.2	Critical	Upgrade to 7.2.2-72806-11 or above.
 # DSM 7.2.1	Critical	Upgrade to 7.2.1-69057-14 or above.
 # DSM 7.1	Critical	Upgrade to 7.1.1-42962-10 or above.
+# DSM 6.2	Critical	Upgrade to 6.2.4-25556-9 or above.
 #
 #--------------------------------------------------------------------
 
@@ -101,4 +102,4 @@
 41890|-|7.1.1-42962 Update 10
 
 # DSM 6.2.4 (also used for DSM 6.2.3 and earlier)
-25556|8|6.2.4-25556 Update 8
+25556|8|6.2.4-25556 Update 9
