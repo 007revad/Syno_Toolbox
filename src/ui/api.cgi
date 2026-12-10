@@ -436,6 +436,16 @@ run)
             exit 0
         fi
         run_privileged_stdin "$ADMIN_PW" run "$MODULE_ID"
+    elif [[ "$MODULE_ID" == "vmm_resource_limits" ]]; then
+        VMM_KEY="${PARAM[vmm_key]}"
+        VMM_VALUE="${PARAM[vmm_value]}"
+        if [[ "$REQUEST_METHOD" != POST ||
+              ! "$VMM_KEY" =~ ^(vmm_cpu_commit_ratio|max_networks)$ ||
+              ! "$VMM_VALUE" =~ ^(automatic|[1-9][0-9]{0,9})$ ]]; then
+            json_response false "Invalid VMM setting request" ""
+            exit 0
+        fi
+        run_privileged_stdin "$VMM_KEY $VMM_VALUE"$'\n' run "$MODULE_ID"
     else
         run_privileged run "$MODULE_ID"
     fi
