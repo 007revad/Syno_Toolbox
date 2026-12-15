@@ -20,7 +20,8 @@ if [[ "$dsm" -ge "7" ]]; then
         UPS_SERVER="ups"
     else
         echo "UPS not configured!"
-        exit 3
+        #exit 3
+        exit 0
     fi
 else
     # DSM 6
@@ -35,7 +36,8 @@ else
         UPS_SERVER="ups"
     else
         echo "UPS not configured!"
-        exit 3
+        #exit 3
+        exit 0
     fi
 fi
 if [[ -z "$UPS_SERVER" ]]; then

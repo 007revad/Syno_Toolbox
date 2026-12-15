@@ -1,3 +1,14 @@
+v1.0.45
+- Added "Memory Information" module.
+- Added "root folder size" module.
+- Updated "Check Access from Internet" to check SSH, Telnet, SMB, FTP/FTPS and SFTP if they are enabled.
+- Updated "Check Access from Internet" to check Synology Drive Server and Cloud Station if they are installed.
+- Updated "Check Access from Internet" to check the default DSM login ports as well as whatever DSM login ports the user has set.
+- Updated "Check QuickConnect" to shows the os name (DSM, DSM Enterprise or SRM) instead of DSM if QuickConnect has connecting to the os webui enabled.
+- Updated "DSM temp log size" to show the /var/tmp quota size limit for btrfs system partitions.
+- Updated "DSM temp log size" to also list large folders.
+- Updated "DSM temp log size" to sort folders and files largest to smallest.
+
 v1.0.44
 - Updated OAuth Service check in "Package at Risk" table in Packages tab for DSM 6.
 - Bug fix for Packages tab showing "Package check failed: parse error" in DSM 6 when there are broken packages.

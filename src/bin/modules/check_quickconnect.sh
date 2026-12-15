@@ -20,7 +20,7 @@
 # Prints a state token on the first line (language independent), then a message.
 # Exit codes: 0 = no exposure, 1 = DSM reachable via QuickConnect, 2 = unknown
 
-scriptver="1.0.2-toolbox"
+scriptver="1.0.3-toolbox"
 
 dir=${QC_DIR:-/usr/syno/etc/synorelayd}
 relay_conf="$dir/synorelayd.conf"
@@ -28,6 +28,8 @@ services_conf="$dir/services.conf"
 misc_conf="$dir/misc.conf"
 status_file=${QC_STATUS:-/tmp/.synorelayd.status}
 svc_cfg=${QC_SVC_CFG:-/usr/syno/etc/synoservice.override/synorelayd.cfg}
+
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
 
 dsm="$(synogetkeyvalue /etc.defaults/VERSION majorversion)"
 [ "$dsm" -ge 7 ] && vardir=var || vardir=etc
@@ -97,7 +99,7 @@ if [[ $dsm_enabled != "true" && $dsm_enabled != "false" ]]; then
     elif jq -e '.service | type == "array"' "$relay_conf" >/dev/null 2>&1; then
         dsm_enabled="false"
     else
-        echo "QuickConnect is enabled but the DSM access setting could not be read"
+        echo "QuickConnect is enabled but the $os_name access setting could not be read"
         exit 2
     fi
 fi
@@ -111,13 +113,13 @@ fi
 
 if [[ $dsm_enabled == "true" ]] || [[ $relay_enabled == "true" ]]; then
     if [[ $dsm_enabled == "true" ]]; then
-        echo "WARNING: DSM access via QuickConnect is enabled"
+        echo "WARNING: $os_name access via QuickConnect is enabled"
     fi
     if [[ $relay_enabled == "true" ]]; then
-        echo "WARNING: QuickConnect relay is enabled which bypasses DSM firewall and GeoIP rules"
+        echo "WARNING: QuickConnect relay is enabled which bypasses $os_name firewall and GeoIP rules"
     fi
     exit 0
 fi
 
-echo "QuickConnect is enabled. DSM access via QuickConnect is disabled. QuickConnect relay is disabled"
+echo "QuickConnect is enabled. $os_name access via QuickConnect is disabled. QuickConnect relay is disabled"
 exit 0

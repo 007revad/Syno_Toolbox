@@ -3,7 +3,7 @@
 # Uninstall Active Insight package if it's installed
 #--------------------------------------------------------------------
 
-scriptver="v1.0.0-toolbox"
+scriptver="v1.0.1-toolbox"
 scriptname=uninstall_active_insight
 
 # Check script is running on a Synology NAS
@@ -13,10 +13,12 @@ if ! uname -a | grep -i synology >/dev/null; then
     exit 1
 fi
 
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
+
 dsm=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
 if [[ "$dsm" -lt "7" ]]; then
     # Only DSM 7 includes Active Insight
-    echo "Active Insight is not included in DSM ${dsm}"
+    echo "Active Insight is not included in $os_name ${dsm}"
     exit
 fi
 

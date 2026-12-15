@@ -8,10 +8,10 @@
 #   - Extra ports from toolbox.conf check_internet_access_extra_ports -> NOTICE
 #     e.g. check_internet_access_extra_ports="5000 8080"
 
-scriptver="1.0.2-toolbox"
+scriptver="1.0.3-toolbox"
 
-dsm="$(synogetkeyvalue /etc.defaults/VERSION majorversion)"
-os_name="$(synogetkeyvalue /etc.defaults/VERSION os_name)"
+dsm="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)"
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
 if [[ -z "$os_name" ]]; then
     # DSM 7, DSM Enterprise and SRM have os_name
     # DSM 6 never had os_name at all in either file
@@ -148,24 +148,169 @@ add_port(){
 }
 
 no_ports=0
+# DSM/SRM https port
 if https_port=$(get_https_port); then
     add_port "$https_port" dsm_https
 else
     echo "Could not determine DSM HTTPS port" >&2
     no_ports=$((no_ports +1))
 fi
+if [[ "$os_name" != "SRM" ]] && [[ "$https_port" != "5001" ]]; then
+    add_port 5001 dsm_https_default
+fi
+if [[ "$os_name" == "SRM" ]] && [[ "$https_port" != "8001" ]]; then
+    add_port 8001 dsm_https_default
+fi
+
+# DSM/SRM http port
 if http_port=$(get_http_port); then
     add_port "$http_port" dsm_http
 else
     echo "Could not determine DSM HTTP port" >&2
     no_ports=$((no_ports +1))
 fi
-if [ "$no_ports" = 2 ]; then exit 1; fi
+if [[ "$os_name" != "SRM" ]] && [[ "$http_port" != "5000" ]]; then
+    add_port 5000 dsm_http_default
+fi
+if [[ "$os_name" == "SRM" ]] && [[ "$http_port" != "8000" ]]; then
+    add_port 8000 dsm_http_default
+fi
+
+if [ "$no_ports" -ge 2 ]; then exit 1; fi
 
 # Ports 80 and 443 (not on SRM, which has no http/https sections)
 if [[ "$os_name" != "SRM" ]]; then
     if p=$(get_sc_port https); then add_port "$p" https; fi
     if p=$(get_sc_port http); then add_port "$p" http; fi
+fi
+
+# Port 6690 (if Synology Drive or Cloud Station are installed)
+readarray -t pkgs_installed < <(/usr/syno/bin/synopkg list --name 2>/dev/null)
+if printf '%s\n' "${pkgs_installed[@]}" | grep -qx "CloudStation"; then
+    add_port 6690 cloudstation
+fi
+if printf '%s\n' "${pkgs_installed[@]}" | grep -qx "SynologyDrive"; then
+    add_port 6690 synodrive
+fi
+
+
+#[ $dsm -ge 7 ] && add_port 6690 synodrive     # debug ###########################################
+#[ $dsm -le 6 ] && add_port 6690 cloudstation  # debug ###########################################
+
+
+# Check SMB
+smb_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.SMB" method="get" version="2" 2>/dev/null | grep -oE '"enable_samba"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+if [[ $smb_enabled == "true" ]]; then
+    add_port 445 smb
+    add_port 139 smb_old
+fi
+
+# Check Telnet
+telnet_enabled=$(synowebapi --exec api="SYNO.Core.Terminal" method="get" version="2" 2>/dev/null | grep -oE '"enable_telnet"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+if [[ $telnet_enabled == "true" ]]; then
+    add_port 23 telnet
+fi
+
+# Check SSH
+ssh_enabled=$(synowebapi --exec api="SYNO.Core.Terminal" method="get" version="2" 2>/dev/null | grep -oE '"enable_ssh"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+if [[ $ssh_enabled == "true" ]]; then
+    ssh_port=$(synowebapi --exec api="SYNO.Core.Terminal" method="get" version="2" 2>/dev/null | grep -oE '"ssh_port"[[:space:]]*:[[:space:]]*[1-9][0-9]+' | grep -oE '[1-9][0-9]+')
+    #add_port "$ssh_port" ssh
+    if grep -qE '^PermitRootLogin yes' /etc/ssh/sshd_config; then
+        ssh_root=true
+        ssh_root_msg=", as ROOT!!!"
+    fi
+fi
+
+# Check SFTP
+sftp_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.FTP.SFTP" method="get" version="1" 2>/dev/null | grep -oE '"enable"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+if [[ $sftp_enabled == "true" ]]; then
+    sftp_port=$(synowebapi --exec api="SYNO.Core.FileServ.FTP.SFTP" method="get" version="1" 2>/dev/null | grep -oE '"portnum"[[:space:]]*:[[:space:]]*[1-9][0-9]+' | grep -oE '[1-9][0-9]+')
+    #add_port "$sftp_port" sftp
+fi
+
+# Dedupe SSH SFTP if ports the same
+if [[ $ssh_port -eq "$sftp_port" ]]; then
+    add_port "$ssh_port" ssh_sftp
+else
+    if [[ $ssh_enabled == "true" ]] && [[ -n $ssh_port ]]; then
+        add_port "$ssh_port" ssh
+    fi
+    if [[ $sftp_enabled == "true" ]] && [[ -n $sftp_port ]]; then
+        add_port "$sftp_port" sftp
+    fi
+fi
+
+
+#echo "Debug: ssh_enabled: $ssh_enabled"        # debug ##################################################
+#echo "Debug: telnet_enabled: $telnet_enabled"  # debug ##################################################
+#echo "Debug: ssh_port: $ssh_port"              # debug ##################################################
+#echo "Debug: ssh_root: $ssh_root"              # debug ##################################################
+
+
+# Check rsync
+if [[ $dam -ge 7 ]]; then
+    if systemctl status rsyncd >/dev/null; then
+        rsync_enabled=yes
+        rsync_sshd_port=$(/usr/syno/bin/synogetkeyvalue /etc/synoinfo.conf rsync_sshd_port)
+        add_port 873 rsync
+        if [[ -n $rsync_sshd_port ]]; then
+            add_port "$rsync_sshd_port" rsync_ssh
+        fi
+    fi
+else
+    if synoservice --status rsyncd >/dev/null; then
+        rsync_enabled=yes
+        rsync_sshd_port=$(/usr/syno/bin/synogetkeyvalue /etc/synoinfo.conf rsync_sshd_port)
+        add_port 873 rsync
+        if [[ -n $rsync_sshd_port ]]; then
+            add_port "$rsync_sshd_port" rsync_ssh
+        fi
+    fi
+fi
+
+# Check FTP
+ftp_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.FTP" method="get" version="2" 2>/dev/null | grep -oE '"enable_ftp"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+ftps_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.FTP" method="get" version="2" 2>/dev/null | grep -oE '"enable_ftps"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+if [[ $ftp_enabled == "true" ]] || [[ $ftps_enabled == "true" ]]; then
+    ftp_port=$(synowebapi --exec api="SYNO.Core.FileServ.FTP" method="get" version="2" 2>/dev/null | grep -oE '"portnum"[[:space:]]*:[[:space:]]*[1-9][0-9]+' | grep -oE '[1-9][0-9]+')
+    if [[ -n $ftp_port ]]; then
+        add_port "$ftp_port" ftp
+    fi
+fi
+
+
+#echo "Debug: ftp_enabled: $ftp_enabled"    # debug ##################################################
+#echo "Debug: ftps_enabled: $ftps_enabled"  # debug ##################################################
+#echo "Debug: ftp_port: $ftp_port"          # debug ##################################################
+#echo "Debug: sftp_enabled: $sftp_enabled"  # debug ##################################################
+#echo "Debug: sftp_port: $sftp_port"        # debug ##################################################
+
+
+# Check NFS
+nfs_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.NFS" method="get" version="1" 2>/dev/null | grep -oE '"enable_nfs"[[:space:]]*:[[:space:]]*(true|false)' | grep -oE '(true|false)')
+nfs_custom_enabled=$(synowebapi --exec api="SYNO.Core.FileServ.NFS.AdvancedSetting" method="get" version="1" 2>/dev/null | grep -oE '"custom_port_enable"[[:space:]]*:[[:space:]]*(1|0)' | grep -oE '(1|0)')
+if [[ $nfs_enabled == "true" ]]; then
+    add_port 2049 nfs
+    add_port 111 nfs   # portmapper
+    add_port 892 nfs   # mountd
+    if [[ $nfs_custom_enabled == "1" ]]; then
+        nfs_statd_port=$(synowebapi --exec api="SYNO.Core.FileServ.NFS.AdvancedSetting" method="get" version="1" 2>/dev/null | grep -oE '"statd_port"[[:space:]]*:[[:space:]]*[1-9][0-9]+' | grep -oE '[1-9][0-9]+')
+        nfs_lockd_port=$(synowebapi --exec api="SYNO.Core.FileServ.NFS.AdvancedSetting" method="get" version="1" 2>/dev/null | grep -oE '"nlm_port"[[:space:]]*:[[:space:]]*[1-9][0-9]+' | grep -oE '[1-9][0-9]+')
+        if [[ -n $nfs_statd_port ]]; then
+            add_port "$nfs_statd_port" nfs
+        else
+            add_port 662 nfs
+        fi
+        if [[ -n $nfs_lockd_port ]]; then
+            add_port "$nfs_lockd_port" nfs
+        else
+            add_port 4045 nfs
+        fi
+    else
+        add_port 662 nfs
+        add_port 4045 nfs
+    fi
 fi
 
 # Extra ports from toolbox.conf (space or comma separated)
@@ -203,16 +348,31 @@ for i in "${!ports[@]}"; do
         reachable=$(echo "$response" | jq -r '.reachable')
 
         case "$kind" in
-            dsm_https) label="HTTPS $os_name Port $port" ;;
-            dsm_http)  label="HTTP $os_name Port $port" ;;
-            https)     label="HTTPS Port $port" ;;
-            http)      label="HTTP Port $port" ;;
-            *)         label="Port $port" ;;
+            dsm_https)         label="HTTPS $os_name port $port" ;;
+            dsm_http)          label="HTTP $os_name port $port" ;;
+            dsm_https_default) label="HTTPS $os_name port $port" ;;
+            dsm_http_default)  label="HTTP $os_name port $port" ;;
+            https)             label="HTTPS port $port" ;;
+            http)              label="HTTP port $port" ;;
+            ssh)               label="SSH port $port" ;;
+            sftp)              label="SFTP port $port" ;;
+            ssh_sftp)          label="SSH/SFTP port $port" ;;
+            ftp)               label="FTP/FTPS port $port" ;;
+            telnet)            label="Telnet port $port" ;;
+            smb)               label="SMB port $port" ;;
+            smb_old)           label="SMB port $port" ;;
+            nfs)               label="NFS port $port" ;;
+            cloudstation)      label="Cloud Station port $port";;
+            synodrive)         label="Synology Drive Server sync port $port";;
+            *)                 label="Port $port" ;;
         esac
 
         if [[ "$reachable" == "true" ]]; then
             case "$kind" in
-                dsm_https|dsm_http)
+                ssh|telnet)
+                    echo "WARNING: IP $ip $label is accessible from the Internet$ssh_root_msg"
+                    ;;
+                dsm_https|dsm_http|smb|smb_old|ftp|sftp)
                     echo "WARNING: IP $ip $label is accessible from the Internet"
                     ;;
                 *)

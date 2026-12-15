@@ -28,6 +28,18 @@
       "result_style": "monospace"
     },
     {
+      "id": "memory_info",
+      "category": "info",
+      "name": "Memory Information",
+      "control": "toggle-display",
+      "script": "bin/modules/get_mem_info.sh",
+      "trigger": "boot",
+      "live": true,
+      "run_args": [],
+      "disable_args": null,
+      "check_args": []
+    },
+    {
       "id": "ups_connected",
       "category": "info",
       "name": "UPS Status",
@@ -99,7 +111,21 @@
       "live": true,
       "run_args": [],
       "disable_args": null,
-      "check_args": []
+      "check_args": [],
+      "result_style": "monospace"
+    },
+    {
+      "id": "root_size",
+      "category": "info",
+      "name": "root folder size",
+      "control": "toggle-display",
+      "script": "bin/modules/root_size.sh",
+      "trigger": "boot",
+      "live": true,
+      "run_args": [],
+      "disable_args": null,
+      "check_args": [],
+      "result_style": "monospace"
     },
     {
       "id": "btrfs_scrub_status_and_errors",
