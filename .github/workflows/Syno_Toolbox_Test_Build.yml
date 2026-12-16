@@ -316,9 +316,9 @@ jobs:
             rm -f "$tmpdir/package.tgz"
 
             # The package source helper and the screenshot copier must be in
-            # the built package (src/ui/bin/ and the lifecycle scripts folder)
-            if [ ! -f "$pkgdir/ui/bin/srm_package_source.sh" ]; then
-              echo "::error::ui/bin/srm_package_source.sh is not in the package"
+            # the built package (src/bin/ and the lifecycle scripts folder)
+            if [ ! -f "$pkgdir/bin/srm_package_source.sh" ]; then
+              echo "::error::bin/srm_package_source.sh is not in the package"
               exit 1
             fi
             if [ ! -f "$tmpdir/scripts/srm-screenshots" ]; then
