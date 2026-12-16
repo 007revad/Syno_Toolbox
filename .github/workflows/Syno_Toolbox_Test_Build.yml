@@ -373,7 +373,7 @@ jobs:
 
             # The SRM package says SRM where the UI text says DSM. Only the
             # UI text is changed: main.js, modules.json and the help pages
-	    # The module scripts are left alone, since they
+            # The module scripts are left alone, since they
             # compare against real DSM output. main.js's failed-logins
             # v === "DSM" comparison is protected because the log's service
             # name is not UI text.
