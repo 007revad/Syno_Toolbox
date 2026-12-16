@@ -381,6 +381,43 @@ jobs:
               chmod 555 "$pkgdir/bin/$b"
             done
 
+            # Modules that can't work on SRM are marked "disabled": true. The
+            # API leaves a disabled module out of getstate, so main.js never
+            # shows its row, and main.js hides a tab that has no modules left
+            # (Snapshots, CPU Usage). To change the list, edit SRM_DISABLED.
+            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected config_backup synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage"
+            manifest="$pkgdir/conf/modules.json"
+            if [ ! -f "$manifest" ]; then
+              echo "::error::conf/modules.json not found in package"
+              exit 1
+            fi
+            missing=$(jq -r --arg ids "$SRM_DISABLED" '($ids | split(" ")) - [.modules[].id] | .[]' "$manifest")
+            if [ -n "$missing" ]; then
+              echo "::error::SRM_DISABLED has ids that are not in modules.json: $missing"
+              exit 1
+            fi
+            jq --arg ids "$SRM_DISABLED" '($ids | split(" ")) as $d
+              | .modules |= map(if ([.id] | inside($d)) then . + {disabled: true} else . end)' \
+              "$manifest" > "$manifest.new"
+            mv "$manifest.new" "$manifest"
+
+            # The SRM package says SRM where the UI text says DSM. Only the
+            # UI text is changed: main.js, modules.json and the help pages.
+            # The module scripts are left alone, since they
+            # compare against real DSM output. main.js's failed-logins
+            # v === "DSM" comparison is protected because the log's service
+            # name is not UI text.
+            js=$(ls "$pkgdir"/ui/${MAIN_JS_NAME}-*.js 2>/dev/null | head -n 1)
+            if [ -z "$js" ]; then
+              echo "::error::${MAIN_JS_NAME}-*.js not found in package"
+              exit 1
+            fi
+            sed -i -e 's/v === "DSM"/v === "__KEEP_DSM__"/' -e 's/\bDSM\b/SRM/g' -e 's/v === "__KEEP_DSM__"/v === "DSM"/' "$js"
+            sed -i 's/\bDSM\b/SRM/g' "$manifest"
+            if [ -d "$pkgdir/ui/help" ]; then
+              find "$pkgdir/ui/help" -type f -name '*.html' -exec sed -i 's/\bDSM\b/SRM/g' {} +
+            fi
+
             # Every script with a bash shebang (#!/bin/bash, #!/usr/bin/env bash)
             # uses the bundled bash. Files that don't start with "#!" (binaries)
             # are skipped.

@@ -1395,6 +1395,18 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         var infoHtml = infoMods.map(this.renderRow, this).join("");
         var toolsHtml = toolsMods.map(this.renderRow, this).join("");
 
+        // A tab whose modules are all "disabled" in modules.json (getstate
+        // leaves those out) has nothing to show, so hide it. This is how the
+        // SRM package loses the Snapshots and CPU Usage tabs: its build marks
+        // their modules disabled. On DSM the modules are present, so the tabs
+        // stay.
+        var presentCategories = {};
+        this.modules.forEach(function(m) { presentCategories[m.category] = true; });
+        ["snapshots", "cpu_usage"].forEach(function(cat) {
+            var tabBtn = self.body.dom.querySelector('.tb-tab[data-category="' + cat + '"]');
+            if (tabBtn) { tabBtn.style.display = presentCategories[cat] ? "" : "none"; }
+        });
+
         this.infoPanel.innerHTML = infoHtml || '<div style="padding:20px;color:#999;">No info modules.</div>';
         this.toolsPanel.innerHTML = toolsHtml || '<div style="padding:20px;color:#999;">No tool modules.</div>';
         this.wireRows();

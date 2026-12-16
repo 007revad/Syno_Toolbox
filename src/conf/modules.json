@@ -318,7 +318,8 @@
       "live": false,
       "run_args": [],
       "disable_args": ["disable"],
-      "check_args": ["check"]
+      "check_args": ["check"],
+      "requires": { "min_dsm_major": 6 }
     },
     {
       "id": "enable_secure_erase",
@@ -361,6 +362,7 @@
       "check_args": null,
       "schedule": { "default_repeat_hour": 6 },
       "disabled": true,
+      "requires": { "min_dsm_major": 6 },
       "note": "disabled:true makes it hidden and inactive even if was enabled while not hidden."
     },
     {
@@ -375,6 +377,7 @@
       "disable_args": null,
       "check_args": ["check"],
       "schedule": { "default_frequency": "week" },
+      "requires": { "min_dsm_major": 6 },
       "note": "Script reads its own settings straight from toolbox.conf (config_backup_* keys) rather than taking CLI args - run_args stays empty. Conf keys mirror the script's own variable names: target_dir, remote_backup, remote_port, remote_ip, remote_dir, local_user, remote_user, and the same set prefixed remote2_/local2_ for the 2nd optional remote. Discover NAS is repurposed here to prefill Remote IP fields, not as a source-NAS list."
     },
     {
@@ -388,7 +391,7 @@
       "run_args": [],
       "disable_args": null,
       "check_args": ["check"],
-      "requires": { "exists": ["/dev/synoboot"] },
+      "requires": { "exists": ["/dev/synoboot"], "min_dsm_major": 6 },
       "filepicker": { "label": "Backup destination path" }
     },
     {
@@ -402,7 +405,7 @@
       "run_args": [],
       "disable_args": null,
       "check_args": ["check"],
-      "requires": { "exists": ["/proc/mtd"] },
+      "requires": { "exists": ["/proc/mtd"], "min_dsm_major": 6 },
       "filepicker": { "label": "Backup destination path" }
     },
     {
@@ -419,6 +422,7 @@
       "numeric": { "label": "Sequential I/O (kb)", "default": 1024, "min": 0 },
       "volume_source": "listvolumes",
       "rerun_on_change": true,
+      "requires": { "min_dsm_major": 6 },
       "note": "Confirmed CLI: --volumes=VOLUME[,VOLUME...] --kb=KB. Disable re-runs with --kb=1024 against the same selected volumes."
     },
     {
@@ -439,6 +443,7 @@
         ],
         "secondary_toggle": { "label": "RAID F1", "value": "raidf1" }
       },
+      "requires": { "min_dsm_major": 6 },
       "note": "Confirmed positional CLI: syno_shr_switch.sh <shr|raidgrp> [raidf1]. raidf1 is an optional 2nd positional arg. The placeholder substitution always passes 2 args - when RAID F1 isn't checked, {raidf1} resolves to an empty string rather than being omitted entirely."      
     },
     {
@@ -468,6 +473,7 @@
       "check_args": ["--check"],
       "secret_input": true,
       "companion_id": "disable_ssh_root",
+      "requires": { "min_dsm_major": 6 },
       "note": "Password never persisted to toolbox.conf and never passed as a CLI arg. api.cgi's run case special-cases this module id: reads admin_password from the POST body, pipes it via stdin through the helper -> synotoolbox_api.sh -> run_module_script -> enable_ssh_root.sh, which reads it with `read -rs pwd`. run_args stays empty; run_module_script's normal {field}-from-conf substitution is bypassed entirely for this module."
     },
     {
@@ -482,6 +488,7 @@
       "disable_args": null,
       "check_args": null,
       "hidden_row": true,
+      "requires": { "min_dsm_major": 6 },
       "note": "Companion to enable_ssh_root, same script. --disable needs no secret, so it goes through the ordinary run_module_script/run_args path unmodified. hidden_row keeps it out of renderList's own row; main.js's Disable button (rendered inside enable_ssh_root's row via companion_id) calls run against this module id directly."
     },
     {
@@ -495,6 +502,7 @@
       "run_args": ["disable"],
       "disable_args": ["enable"],
       "check_args": ["check"],
+      "requires": { "min_dsm_major": 6 },
       "note": "single script, 3 modes (enable/disable/check) verified by testing - not separate files"
     },
     {
@@ -566,6 +574,7 @@
       "check_args": null,
       "hidden_row": true,
       "schedule": { "default_repeat_minute": 5 },
+      "requires": { "min_dsm_major": 6 },
       "note": "Drives the CPU Usage tab's cpu_usage.html/cpu_chart.html, not a rendered row via the generic renderRow path - hidden_row keeps it out of renderList, but main.js hand-builds its own .tb-row (toggle + Settings button) directly inside the cpu_usage panel, reusing the .tb-enabled/save() conventions. check_args is null (not []) so main.js's generic wireRows/refreshAfterSave live-module logic doesn't auto-invoke a backend run - see main.js's explicit id==='cpu_usage' special-cases, since cpu_usage.sh's own Task Scheduler task (interval configurable via the Settings modal - not yet wired to an actual scheduled-task update, see main.js) is the only thing that should ever trigger a sample."
     },
     {
