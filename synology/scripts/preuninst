@@ -41,7 +41,7 @@ fi
 # SRM only: release this package's claim on the 007revad package source. The
 # feed (and the Community tab patch, if another package asked for it) are only
 # removed when no other 007revad package still uses them.
-if [ "$os_name" = SRM ] && [ -x "$BIN_DIR/srm_package_source.sh" ]; then
+if [ "$os_name" = SRM ] && [ -x "${TARGET_DIR}/ui/bin/srm_package_source.sh" ]; then
     out=$("${TARGET_DIR}/ui/bin/srm_package_source.sh" remove 2>&1)
     log_message "preuninst: srm_package_source.sh remove exit=$?: ${out}"
 fi

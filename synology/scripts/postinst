@@ -126,6 +126,36 @@ if [ "$os_name" = SRM ]; then
             exit 1
         fi
     fi
+
+    # SRM's own jq is too old (no --argjson, -Rs, ...), so the package also
+    # bundles static jq 1.7.1. Same selection as bash; bin/jq is found first
+    # because synotoolbox_api.sh puts its own bin folder at the front of PATH.
+    if [ -e "$BIN_DIR/jq-armv7-hf-static" ] || [ -e "$BIN_DIR/jq-aarch64-static" ]; then
+        case "$(uname -m)" in
+            aarch64|arm64) jq_candidates="jq-aarch64-static jq-armv7-hf-static" ;;
+            *)             jq_candidates="jq-armv7-hf-static jq-aarch64-static" ;;
+        esac
+        bundled_jq=""
+        for c in $jq_candidates; do
+            [ -f "$BIN_DIR/$c" ] || continue
+            chmod 555 "$BIN_DIR/$c"
+            if "$BIN_DIR/$c" -n '1' >/dev/null 2>&1; then
+                bundled_jq="$c"
+                break
+            fi
+        done
+        if [ -n "$bundled_jq" ]; then
+            ln -sf "$bundled_jq" "$BIN_DIR/jq"
+            for c in jq-armv7-hf-static jq-aarch64-static; do
+                [ "$c" = "$bundled_jq" ] || rm -f "$BIN_DIR/$c"
+            done
+            log_message "Using bundled jq: $bundled_jq ($("$BIN_DIR/jq" --version))"
+        else
+            ERRORS=1
+            log_message "ERROR: no bundled jq runs on this system (uname -m: $(uname -m))"
+            exit 1
+        fi
+    fi
 fi
 
 # SRM only: add the 007revad package source (the feed only - this package
@@ -133,7 +163,7 @@ fi
 # update is available. The helper daemon that start-stop-status runs keeps the
 # icons and screenshots in Package Center's cache after a reboot.
 if [ "$os_name" = SRM ]; then
-    SRC="$BIN_DIR/srm_package_source.sh"
+    SRM_SRC="$UI_DIR/bin/srm_package_source.sh"
     if [ -f "$SRM_SRC" ]; then
         chmod 555 "$SRM_SRC"
         out=$("$SRM_SRC" install 2>&1)
@@ -143,7 +173,7 @@ if [ "$os_name" = SRM ]; then
     fi
 
     # Copy the screenshots now, so they show without waiting for the daemon
-    if [ -r "$(dirname "$0")/srm-screenshots" ]; then   # instant copy; the daemon redoes it after a reboot
+    if [ -r "$(dirname "$0")/srm-screenshots" ]; then
         . "$(dirname "$0")/srm-screenshots"
         srm_screenshots
     fi

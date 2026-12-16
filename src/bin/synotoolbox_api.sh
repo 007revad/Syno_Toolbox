@@ -16,6 +16,10 @@ set -u
 PKG_NAME="Syno_Toolbox"
 PKG_DEST="/var/packages/${PKG_NAME}/target"
 BIN_DIR="${PKG_DEST}/bin"
+# SRM: the package's own bin folder holds the bundled jq (SRM's is too old)
+# and bash. Nothing is there on DSM, so PATH lookups are unchanged there.
+PATH="${BIN_DIR}:${PATH}"
+export PATH
 MODULES_DIR="${BIN_DIR}/modules"
 MANIFEST="${PKG_DEST}/conf/modules.json"
 

@@ -217,7 +217,8 @@ jobs:
         if: steps.check_assets.outputs.spk_count == '0' && matrix.arch == 'kvmx64'
         run: |
           set -euo pipefail
-          for f in srm/bash/bash-armv7-hf-static srm/bash/bash-aarch64-static; do
+          for f in srm/bash/bash-armv7-hf-static srm/bash/bash-aarch64-static \
+                   srm/jq/jq-armv7-hf-static srm/jq/jq-aarch64-static; do
             if [ ! -f "$f" ]; then
               echo "::error::$f is missing"
               exit 1
@@ -365,6 +366,13 @@ jobs:
             rm -f "$pkgdir/bin/openSeaChest_Configure" "$pkgdir/bin/openSeaChest_PowerControl"
             rm -f "$pkgdir/bin/x86_64/arp-scan" "$pkgdir/bin/i686/arp-scan"
             rmdir "$pkgdir/bin/x86_64" "$pkgdir/bin/i686" 2>/dev/null || true
+
+            # Bundled static jq 1.7.1 (SRM's jq lacks --argjson, -Rs, ...);
+            # postinst symlinks bin/jq to the one that runs.
+            for b in jq-armv7-hf-static jq-aarch64-static; do
+              cp "$GITHUB_WORKSPACE/srm/jq/$b" "$pkgdir/bin/$b"
+              chmod 555 "$pkgdir/bin/$b"
+            done
 
             # Bundled static bash binary. postinst keeps the one that
             # runs on the router and symlinks bin/bash to it.
