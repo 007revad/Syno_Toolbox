@@ -1,4 +1,5 @@
-#!/bin/bash
+#!/bin/sh
+# shebang needs to be sh as SRM does not have bash
 #----------------------------------------------------------
 # Syno_Toolbox has no persistent background daemon, but several
 # modules need to run once at package start (trigger: "boot" or
@@ -8,7 +9,7 @@
 
 PKG_ROOT="/var/packages/Syno_Toolbox"
 DSM=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
-if [[ $DSM -ge 7 ]]; then
+if [ "$DSM" -ge 7 ]; then
     VAR_DIR="${PKG_ROOT}/var"
 else
     VAR_DIR="${PKG_ROOT}/etc"
@@ -19,11 +20,45 @@ log() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "${LOG_FILE}"
 }
 
+# Get OS name
+OS_NAME=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)
+
+# SRM only: the 007revad package source helper keeps Package Center's feed,
+# icons and screenshots in place while the package runs. Always call it by
+# this /var/packages path - it works out the package name from its own path.
+SRM_HELPER="${PKG_ROOT}/target/bin/srm_package_source.sh"
+PIDFILE="/tmp/Syno_Toolbox_source_helper.pid"
+
+is_running() {
+    [ -f "$PIDFILE" ] || return 1
+    pid=$(cat "$PIDFILE" 2>/dev/null)
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+stop_helper() {
+    if is_running; then
+        kill "$(cat "$PIDFILE")" 2>/dev/null
+    fi
+    rm -f "$PIDFILE"
+}
+
 case "$1" in
     start)
         echo "" >> "${LOG_FILE}"
         log "Syno_Toolbox starting"
-        if [[ $DSM -ge 7 ]]; then
+        # Start the helper first so a slow boot module can't delay it.
+        # Never fail the package start because of the helper.
+        if [ "$OS_NAME" = SRM ]; then
+            if [ -x "$SRM_HELPER" ]; then
+                if ! is_running; then
+                    ( "$SRM_HELPER" daemon </dev/null >/dev/null 2>&1 & echo $! > "$PIDFILE" )
+                    log "SRM package source helper started"
+                fi
+            else
+                log "WARNING: $SRM_HELPER missing or not executable"
+            fi
+        fi
+        if [ "$DSM" -ge 7 ]; then
             # DSM 7: start-stop-status does not run as root, so
             # run_boot_modules.sh would fail every module's root check.
             # Go through the setuid helper instead (same privilege gate
@@ -39,9 +74,18 @@ case "$1" in
     stop)
         echo "" >> "${LOG_FILE}"
         log "Syno_Toolbox stopping"
+        if [ "$OS_NAME" = SRM ]; then
+            stop_helper
+        fi
         exit 0
         ;;
     status)
+        exit 0
+        ;;
+    killall)
+        if [ "$OS_NAME" = SRM ]; then
+            stop_helper
+        fi
         exit 0
         ;;
     log)

@@ -557,7 +557,7 @@ discoverwol)
         # finished - rather than guessing on a fixed timer.
         STATUS_FILE="${VAR_DIR}/wol_scan_status.json"
         export DISCOVER_SCRIPT TOOLBOX_LOG STATUS_FILE
-        setsid bash -c '
+        setsid "$BASH" -c '
             echo "[$(date "+%Y-%m-%d %H:%M:%S")] [INFO] discoverwol: START $DISCOVER_SCRIPT (detached via setsid)" >> "$TOOLBOX_LOG"
             echo "{\"status\":\"running\",\"started\":$(date +%s)}" > "$STATUS_FILE"
             "$DISCOVER_SCRIPT" </dev/null >> "$TOOLBOX_LOG" 2>&1

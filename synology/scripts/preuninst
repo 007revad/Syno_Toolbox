@@ -1,12 +1,19 @@
-#!/bin/bash
+#!/bin/sh
+# shebang needs to be sh as SRM does not have bash
 
 PKG_NAME="Syno_Toolbox"
 TARGET_DIR="/var/packages/${PKG_NAME}/target"
 BIN_DIR="${TARGET_DIR}/bin"
 
+# Get OS name
+os_name=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)
+
+# Get DSM build number
+build=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION buildnumber)
+
 # Get DSM major version
 dsm=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
-if [[ $dsm -ge 7 ]]; then
+if [ "$dsm" -ge 7 ]; then
     VAR_DIR="/var/packages/${PKG_NAME}/var"
 else
     VAR_DIR="/var/packages/${PKG_NAME}/etc"
@@ -16,6 +23,9 @@ log_message() {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] $1" >> "${VAR_DIR}/install.log" 2>/dev/null || true
 }
 
+# Allow uninstall to delete bin
+chmod 755 "$BIN_DIR" 2>/dev/null
+
 # DSM runs preuninst/postuninst/preinst/postinst as part of an upgrade
 # too (SYNOPKG_PKG_STATUS=UPGRADE - confirmed 2026-09-29). Leave the
 # scheduled tasks and toolbox.conf's schedules_set alone in that case:
@@ -23,9 +33,17 @@ log_message() {
 # replaces in place, so they keep working, and the modules stay
 # enabled instead of being silently switched off by getstate's
 # reconciliation on the next page load.
-if [[ "${SYNOPKG_PKG_STATUS:-}" == "UPGRADE" ]]; then
+if [ "${SYNOPKG_PKG_STATUS:-}" = "UPGRADE" ]; then
     log_message "preuninst: upgrade in progress - scheduled tasks left in place"
     exit 0
+fi
+
+# SRM only: release this package's claim on the 007revad package source. The
+# feed (and the Community tab patch, if another package asked for it) are only
+# removed when no other 007revad package still uses them.
+if [ "$os_name" = SRM ] && [ -x "$BIN_DIR/srm_package_source.sh" ]; then
+    out=$("${TARGET_DIR}/ui/bin/srm_package_source.sh" remove 2>&1)
+    log_message "preuninst: srm_package_source.sh remove exit=$?: ${out}"
 fi
 
 # Remove every DSM Task Scheduler entry Syno_Toolbox created, so
@@ -48,17 +66,17 @@ fi
 # Either way, a failure here must never block the uninstall itself - an
 # orphaned task is a much smaller problem than a package the user can
 # no longer remove.
-if [[ $dsm -ge 7 ]]; then
+if [ "$dsm" -ge 7 ]; then
     HELPER="${BIN_DIR}/helper/synotoolbox-helper"
-    if [[ -u "$HELPER" ]]; then
+    if [ -u "$HELPER" ]; then
         result="$("$HELPER" run remove_all_schedules 2>&1)"
         log_message "preuninst: remove_all_schedules via helper: ${result}"
     else
         log_message "preuninst: helper missing or not setuid - scheduled tasks not removed"
     fi
-else
+elif [ ! "$os_name" = SRM ]; then
     API="${BIN_DIR}/synotoolbox_api.sh"
-    if [[ -x "$API" ]]; then
+    if [ -x "$API" ]; then
         result="$("$API" run remove_all_schedules 2>&1)"
         log_message "preuninst: remove_all_schedules directly (DSM6): ${result}"
     else

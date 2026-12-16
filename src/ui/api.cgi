@@ -25,6 +25,10 @@ LOG_FILE="${VAR_DIR}/api.log"
 
 API_SCRIPT="${BIN_DIR}/synotoolbox_api.sh"
 
+# SRM has no python3 (and no bash on its PATH): python 2.7 is "python".
+# $BASH is the full path of the bash running this script.
+PYTHON_BIN="$(command -v python3 || command -v python)"
+
 touch "${LOG_FILE}"
 chmod 644 "${LOG_FILE}"
 
@@ -61,7 +65,7 @@ parse_kv() {
 json_response() {
     local ok="$1" msg="$2" data="$3"
     local msg_json
-    msg_json=$(echo "$msg" | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
+    msg_json=$(echo "$msg" | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')
     if [ -z "$data" ]; then
         echo "{\"success\":$ok, \"message\":$msg_json, \"result\":null}"
     else
@@ -80,7 +84,7 @@ run_privileged() {
     if [[ "$dsm" -ge 7 ]]; then
         RUN_OUT=$("$HELPER" "$@" 2>>"${LOG_FILE}")
     else
-        RUN_OUT=$(bash "$API_SCRIPT" "$@" 2>>"${LOG_FILE}")
+        RUN_OUT=$("$BASH" "$API_SCRIPT" "$@" 2>>"${LOG_FILE}")
     fi
     RUN_RC=$?
 }
@@ -91,7 +95,7 @@ run_privileged_stdin() {
     if [[ "$dsm" -ge 7 ]]; then
         RUN_OUT=$(printf '%s' "$pw" | "$HELPER" "$@" 2>>"${LOG_FILE}")
     else
-        RUN_OUT=$(printf '%s' "$pw" | bash "$API_SCRIPT" "$@" 2>>"${LOG_FILE}")
+        RUN_OUT=$(printf '%s' "$pw" | "$BASH" "$API_SCRIPT" "$@" 2>>"${LOG_FILE}")
     fi
     RUN_RC=$?
 }
@@ -347,7 +351,7 @@ pingtoolbox)
     # wolscanstatus): reveals nothing beyond "this package is installed
     # and reachable here", never gated behind the shared secret - that
     # only guards receive_backup's actual write.
-    HOST_JSON="$(hostname 2>/dev/null | python3 -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')"
+    HOST_JSON="$(hostname 2>/dev/null | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(sys.stdin.read().strip()))')"
     echo "{\"success\":true,\"toolbox\":true,\"hostname\":${HOST_JSON}}"
     ;;
 

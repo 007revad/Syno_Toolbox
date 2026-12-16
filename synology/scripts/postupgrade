@@ -1,4 +1,6 @@
-#!/bin/bash
+#!/bin/sh
+# shebang needs to be sh as SRM does not have bash
+#
 # DSM requires preupgrade/postupgrade to exist for an upgrade install
 # to proceed at all - without them it fails outright with error 261
 # ("package does not have preupgrade / postupgrade script"), which Package
