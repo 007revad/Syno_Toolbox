@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 
-scriptver="v1.2.0-toolbox"
+scriptver="v1.2.1-toolbox"
 #script=DSM_Version
 #repo="007revad/DSM_Version"
 scriptname=dsm_version
@@ -40,7 +40,7 @@ if [[ -z "$nas_model" ]]; then
 fi
 
 # Get DSM name and version info
-os_name=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
 if [[ -z "$os_name" ]]; then
     # DSM 6 never had os_name at all in either file and DSMUC is based on DSM 6
     # Detect DSMUC OS via the UC model prefix, otherwise assume regular DSM 6
@@ -83,14 +83,17 @@ echo "$os_name $productversion$base$smallfixnumber_show"
 # validated and the text is stripped to safe characters before it is shown,
 # because the output of this script is displayed as HTML in DSM.
 
-#MAP_URL="https://raw.githubusercontent.com/007revad/DSM_Version/main/dsm_version.map"
-#MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/refs/heads/main/dsm_version.map"
-MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/main/dsm_version.map"
-#MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/main/src/bin/modules/dsm_version.map"
+if [[ $os_name == "SRM" ]]; then
+    MAP_TYPE=srm
+else
+    MAP_TYPE=dsm
+fi
+
+MAP_URL="https://raw.githubusercontent.com/007revad/Syno_Toolbox/main/${MAP_TYPE}_version.map"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-MAP_BUNDLED="${SCRIPT_DIR}/dsm_version.map"
-MAP_CACHE="${PKG_VAR_DIR}/synotoolbox_dsm_version_map"
-MAP_TS_FILE="${PKG_VAR_DIR}/synotoolbox_dsm_version_map_ts"
+MAP_BUNDLED="${SCRIPT_DIR}/${MAP_TYPE}_version.map"
+MAP_CACHE="${PKG_VAR_DIR}/synotoolbox_${MAP_TYPE}_version_map"
+MAP_TS_FILE="${PKG_VAR_DIR}/synotoolbox_${MAP_TYPE}_version_map_ts"
 #MAP_TTL=86400        # 24h between downloads
 MAP_TTL=3600         # 1h between downloads
 MAP_RETRY=3600       # after a failed download, try again after 1h
@@ -151,13 +154,13 @@ check_vulnerabilities() {
     sf=$(( 10#$sf ))
 
     # DSM 6.2.3 and earlier: treat as DSM 6.2.4 with no updates installed
-    if (( lookup < 25556 )); then
+    if [[ "$os_name" != "SRM" ]] && (( lookup < 25556 )); then
         lookup=25556
         sf=0
     fi
 
     if ! map_file=$(get_map_file); then
-        echo "WARNING: Unable to check for known vulnerabilities (dsm_version.map missing or invalid)"
+        echo "WARNING: Unable to check for known vulnerabilities (${MAP_TYPE}_version.map missing or invalid)"
         return 0
     fi
 
@@ -187,59 +190,76 @@ check_vulnerabilities
 #--------------------------------------------------------------------
 # Check if DSM update is available
 
-# Get DSM major version for notification method selection
-DSM_MAJOR=$(synogetkeyvalue /etc.defaults/VERSION majorversion)
-#log "DSM major version: $DSM_MAJOR"
+if [[ $os_name != "SRM" ]]; then
+    # Get DSM major version for notification method selection
+    DSM_MAJOR=$(synogetkeyvalue /etc.defaults/VERSION majorversion)
+    #log "DSM major version: $DSM_MAJOR"
 
-# Force a fresh check from Synology servers, but at most once per TTL --
-# synoupgrade --check itself takes a second or two, no need to pay that
-# cost on every single Refresh/check click.
-UPGRADE_CHECK_TS_FILE="${PKG_VAR_DIR}/synotoolbox_upgrade_check_ts"
-UPGRADE_CHECK_TTL=86400  # 24h, matching the manual-update cache below
-now_ts=$(date +%s)
-last_check_ts=0
-if [[ -f "$UPGRADE_CHECK_TS_FILE" ]]; then
-    last_check_ts=$(cat "$UPGRADE_CHECK_TS_FILE" 2>/dev/null)
-    [[ "$last_check_ts" =~ ^[0-9]+$ ]] || last_check_ts=0
-fi
-if [[ $(( now_ts - last_check_ts )) -ge $UPGRADE_CHECK_TTL ]]; then
-    synoupgrade --check > /dev/null 2>&1
-    echo "$now_ts" > "$UPGRADE_CHECK_TS_FILE" 2>/dev/null
-fi
+    # Force a fresh check from Synology servers, but at most once per TTL --
+    # synoupgrade --check itself takes a second or two, no need to pay that
+    # cost on every single Refresh/check click.
+    UPGRADE_CHECK_TS_FILE="${PKG_VAR_DIR}/synotoolbox_upgrade_check_ts"
+    UPGRADE_CHECK_TTL=86400  # 24h, matching the manual-update cache below
+    now_ts=$(date +%s)
+    last_check_ts=0
+    if [[ -f "$UPGRADE_CHECK_TS_FILE" ]]; then
+        last_check_ts=$(cat "$UPGRADE_CHECK_TS_FILE" 2>/dev/null)
+        [[ "$last_check_ts" =~ ^[0-9]+$ ]] || last_check_ts=0
+    fi
+    if [[ $(( now_ts - last_check_ts )) -ge $UPGRADE_CHECK_TTL ]]; then
+        synoupgrade --check > /dev/null 2>&1
+        echo "$now_ts" > "$UPGRADE_CHECK_TS_FILE" 2>/dev/null
+    fi
 
-# Read cached check result
-UPDATE_JSON=$(cat /var/update/check_result/update 2>/dev/null)
-
-# If no cached result exists at all, check now regardless of the TTL above
-# -- this fallback is independent of it (e.g. first-ever run, or DSM's own
-# cache file got cleared).
-if [[ -z "$UPDATE_JSON" ]]; then
-    synoupgrade --check > /dev/null 2>&1
+    # Read cached check result
     UPDATE_JSON=$(cat /var/update/check_result/update 2>/dev/null)
+
+    # If no cached result exists at all, check now regardless of the TTL above
+    # -- this fallback is independent of it (e.g. first-ever run, or DSM's own
+    # cache file got cleared).
+    if [[ -z "$UPDATE_JSON" ]]; then
+        synoupgrade --check > /dev/null 2>&1
+        UPDATE_JSON=$(cat /var/update/check_result/update 2>/dev/null)
+    fi
+
+    if [[ -z "$UPDATE_JSON" ]]; then
+        echo "Unable to retrieve update information"
+        exit 1
+    fi
+
+    # Parse fields
+    AVAILABLE=$(echo "$UPDATE_JSON" | grep -o '"blAvailable":true')
+    if [[ -n "$AVAILABLE" ]]; then
+        UPDATE_TYPE=$(echo "$UPDATE_JSON" | grep -o '"updateType":"[^"]*"' | cut -d'"' -f4)
+        BUILD=$(echo "$UPDATE_JSON" | grep -o '"iBuildNumber":[0-9]*' | cut -d: -f2)
+        NANO=$(echo "$UPDATE_JSON" | grep -o '"iNano":[0-9]*' | cut -d: -f2)
+        UNIQUE=$(echo "$UPDATE_JSON" | grep -o '"strUnique":"[^"]*"' | cut -d'"' -f4)
+        MAJOR=$(echo "$UPDATE_JSON" | grep -o '"iMajor":[0-9]*' | head -1 | cut -d: -f2)
+        MINOR=$(echo "$UPDATE_JSON" | grep -o '"iMinor":[0-9]*' | head -1 | cut -d: -f2)
+        MICRO=$(echo "$UPDATE_JSON" | grep -o '"iMicro":[0-9]*' | cut -d: -f2)
+
+        #echo "Update available: type=$UPDATE_TYPE build=$BUILD nano=$NANO unique=$UNIQUE"
+
+        if [[ $NANO -gt 0 ]]; then UPDATE_TEXT=" Update "; fi
+        echo "Update available: $os_name ${MAJOR}.${MINOR}.${MICRO}-${BUILD}${UPDATE_TEXT}$NANO"
+        update_available="yes"
+    fi
+else
+    # Is SRM
+    synoupgrade --check >/dev/null 2>&1
+
+    if [ -f /run/checkNewDSM.available ]; then
+        ver=$(sed -n 's/.*"version":"\([^"]*\)".*/\1/p' /run/checkNewDSM.available)
+        echo "Update available: $ver"
+        update_available="yes"
+    elif [ -f /run/checkNewDSM.unavailable ]; then
+        :
+    else
+        echo "Unable to retrieve update information"  # offline, or the server didn't answer
+        exit 1
+    fi
 fi
 
-if [[ -z "$UPDATE_JSON" ]]; then
-    echo "Unable to retrieve update information"
-    exit 1
-fi
-
-# Parse fields
-AVAILABLE=$(echo "$UPDATE_JSON" | grep -o '"blAvailable":true')
-if [[ -n "$AVAILABLE" ]]; then
-    UPDATE_TYPE=$(echo "$UPDATE_JSON" | grep -o '"updateType":"[^"]*"' | cut -d'"' -f4)
-    BUILD=$(echo "$UPDATE_JSON" | grep -o '"iBuildNumber":[0-9]*' | cut -d: -f2)
-    NANO=$(echo "$UPDATE_JSON" | grep -o '"iNano":[0-9]*' | cut -d: -f2)
-    UNIQUE=$(echo "$UPDATE_JSON" | grep -o '"strUnique":"[^"]*"' | cut -d'"' -f4)
-    MAJOR=$(echo "$UPDATE_JSON" | grep -o '"iMajor":[0-9]*' | head -1 | cut -d: -f2)
-    MINOR=$(echo "$UPDATE_JSON" | grep -o '"iMinor":[0-9]*' | head -1 | cut -d: -f2)
-    MICRO=$(echo "$UPDATE_JSON" | grep -o '"iMicro":[0-9]*' | cut -d: -f2)
-
-    #echo "Update available: type=$UPDATE_TYPE build=$BUILD nano=$NANO unique=$UNIQUE"
-
-    if [[ $NANO -gt 0 ]]; then UPDATE_TEXT=" Update "; fi
-    echo "Update available: $os_name ${MAJOR}.${MINOR}.${MICRO}-${BUILD}${UPDATE_TEXT}$NANO"
-    update_available="yes"
-fi
 
 #--------------------------------------------------------------------
 # Check archive.synology.com for a manually-installable update
@@ -262,7 +282,7 @@ fi
 # expect this to take noticeably longer than the synoupgrade check above.
 
 archive_escape_re() {
-    printf '%s' "$1" | sed -E 's/[][\.^$*+?(){}|/]/\\&/g'
+    printf '%s' "$1" | sed -r 's/[][\.^$*+?(){}|/]/\\&/g'
 }
 
 # Percent-decode a URL (e.g. DSM_DS1821%2B_90080.pat -> DSM_DS1821+_90080.pat).
@@ -288,7 +308,7 @@ archive_resolve_url() {
 }
 
 archive_extract_hrefs() {
-    grep -oE 'href="[^"]+"' | sed -E 's/^href="//; s/"$//'
+    grep -oE 'href="[^"]+"' | sed -r 's/^href="//; s/"$//'
 }
 
 archive_fetch_version_dirs() {
@@ -313,7 +333,7 @@ archive_fetch_version_dirs() {
 archive_fetch_pat_hrefs() {
     local dir_url="$1" html
     html=$(curl -sS -L -A "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36" \
-        --connect-timeout 10 --max-time 30 "$dir_url") || return 0
+        --connect-timeout 10 --max-time 30 "$dir_url") || return 1
     printf '%s\n' "$html" | archive_extract_hrefs | grep -E '\.pat$' || true
 }
 
@@ -348,11 +368,13 @@ check_manual_update() {
     local re_full re_crit
     local current_key found_key
     local cache_key result_line=""
+    local base_cur="${base_raw:-$buildnumber}"   # SRM has no base= in VERSION
+    local dirs_seen=0 fetch_failed="" pat_hrefs
 
     # Cache key = model + currently installed base. If an update is ever
-    # actually applied, base_raw changes and this naturally invalidates,
+    # actually applied, base_cur changes and this naturally invalidates,
     # so we never show a stale result after a real upgrade.
-    cache_key="${os_name}|${nas_model}|${base_raw}"
+    cache_key="${os_name}|${nas_model}|${base_cur}"
 
     if [[ -f "$CACHE_FILE" ]]; then
         local file_key file_ts file_line now
@@ -374,11 +396,11 @@ check_manual_update() {
 
     nas_unique=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf unique 2>/dev/null)
     if [[ "$nas_unique" == synology_* ]]; then
-        platform=$(printf '%s' "$nas_unique" | sed -E 's/^synology_//; s/_[^_]+$//')
+        platform=$(printf '%s' "$nas_unique" | sed -r 's/^synology_//; s/_[^_]+$//')
     fi
 
-    model_lower=$(printf '%s' "$nas_model" | tr '[:upper:]' '[:lower:]')
-    model_bare_lower=$(printf '%s' "$model_lower" | sed -E 's/^ds//; s/^rs//')
+    model_lower="${nas_model,,}"
+    model_bare_lower=$(printf '%s' "$model_lower" | sed -r 's/^ds//; s/^rs//')
 
     model_esc=$(archive_escape_re "$nas_model")
     model_lower_esc=$(archive_escape_re "$model_lower")
@@ -393,13 +415,17 @@ check_manual_update() {
         re_crit="synology_[a-z0-9]+_(${model_lower_esc}|${model_bare_lower_esc})\.pat"
     fi
 
-    current_key=$(archive_version_key "$productversion" "$base_raw" "$smallfixnumber")
-    local current_base_num=$(( 10#${base_raw:-0} ))
+    current_key=$(archive_version_key "$productversion" "$base_cur" "$smallfixnumber")
+    local current_base_num=$(( 10#${base_cur:-0} ))
 
     local dir_url version_name href decoded full_match crit_match found_base_num
     while IFS= read -r dir_url; do
+        (( dirs_seen++ ))
         version_name="${dir_url%/}"
         version_name="${version_name##*/}"
+
+        # A failed fetch must not be treated as "no installer in this directory"
+        pat_hrefs=$(archive_fetch_pat_hrefs "$dir_url") || { fetch_failed="yes"; break; }
 
         full_match=""
         crit_match=""
@@ -412,7 +438,7 @@ check_manual_update() {
             elif [[ -z "$crit_match" && "$decoded" =~ $re_crit ]]; then
                 crit_match="$href"
             fi
-        done < <(archive_fetch_pat_hrefs "$dir_url")
+        done <<< "$pat_hrefs"
 
         if [[ -n "$full_match" ]]; then
             # Full installers are a valid direct upgrade path regardless of
@@ -457,11 +483,16 @@ check_manual_update() {
         fi
     done < <(archive_fetch_version_dirs)
 
-    {
-        echo "$cache_key"
-        date +%s
-        echo "$result_line"
-    } > "$CACHE_FILE" 2>/dev/null
+    # Only remember the result if the walk really ran: at least one version
+    # directory was read and no directory fetch failed. Otherwise a network
+    # hiccup would be cached as "no update" for 24 hours.
+    if [[ "$dirs_seen" -gt 0 && -z "$fetch_failed" ]]; then
+        {
+            echo "$cache_key"
+            date +%s
+            echo "$result_line"
+        } > "$CACHE_FILE" 2>/dev/null
+    fi
 
     if [[ -n "$result_line" ]]; then
         echo "$result_line"
@@ -477,7 +508,7 @@ check_manual_update() {
 # DSM 6 it would find the 7.4.1 full installer and wrongly present it as
 # directly installable. Skipping entirely on DSM 6 avoids giving that bad
 # advice rather than trying to half-solve multi-hop sequencing.
-if [[ "$DSM_MAJOR" -ge "7" ]]; then
+if [[ "$os_name" != "DSM" ]] || [[ "$DSM_MAJOR" -ge "7" ]]; then
     check_manual_update
 fi
 

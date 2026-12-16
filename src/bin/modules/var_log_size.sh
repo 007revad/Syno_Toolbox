@@ -49,7 +49,7 @@ if [[ "$fs_type" == "btrfs" ]]; then
                 quota_mb="${max_rfer%MiB}"
                 quota_mb="${quota_mb%.*}"
             fi
-            quota_display="$quota_mb MB"
+            quota_display="$max_rfer"
             quota_confirmed=1
         fi
     fi
@@ -66,7 +66,7 @@ if [[ -z "$quota_mb" ]]; then
     else
         quota_mb="${quota_size%M}"
     fi
-    quota_display="${quota_size%?} ${quota_size: -1}B"
+    quota_display="$quota_size"
 fi
 
 if [[ -n "$quota_mb" ]] && { [[ -n "$quota_confirmed" ]] || [[ "$quota_mb" -le 500 ]]; }; then
@@ -74,26 +74,10 @@ if [[ -n "$quota_mb" ]] && { [[ -n "$quota_confirmed" ]] || [[ "$quota_mb" -le 5
 fi
 echo "/var/log current size is $total_num $num_unit"
 
-# Show the 9 largest items, adding a trailing / to folders.
-# -d 1 lists direct children only (loose files under /var/log get
-# their own line, each subdirectory gets one aggregated line) rather
-# than recursing further - otherwise a subdirectory's total and its
-# own nested files both appear as separate lines, the same bytes
-# counted twice and shown as if they were two different big consumers.
-# head -n -1 removes du's final total line for /var/log itself.
-show_largest(){
-    local size path
-    du -ah -d 1 /var/log | awk -v pat="$1" '$1 ~ pat' | head -n -1 | sort -rh | head -n 9 |\
-    while IFS=$'\t' read -r size path; do
-        if [[ -d $path ]]; then path="$path/"; fi
-        printf '%s\t%s\n' "$size" "$path"
-    done
-}
-
 if [[ "${total_num%.*}" -ge 150 ]] && [[ "$num_unit" == "MB" ]]; then
-    show_largest 'M$'
+    du -ah -d 1 /var/log | awk '$1 ~ /M$/' | head -n -1 | sort -rh
 
 elif [[ "${total_num%.*}" -ge 1 ]] && [[ "$num_unit" == "GB" ]]; then
-    show_largest '[MG]$'
+    du -ah -d 1 /var/log | awk '$1 ~ /[MG]$/' | head -n -1 | sort -rh
 
 fi

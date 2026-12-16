@@ -1,5 +1,9 @@
 v2.0.46
 - Added support for Synology routers running SRM 1.3 or later.
+- Updated Help to include the new modules added in v1.0.45.
+- Changed "Cleanup Core Dumps" to only delete core dumps older than 7 days.
+- Bug fix for "Check Access from Internet" synoservice not found error.
+- Bug fix for some modules failing to get the os name and defaulting to DSM (only affected SRM and DSM Enterprise).
 
 v1.0.45
 - Added "Memory Information" module.

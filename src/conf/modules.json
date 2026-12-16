@@ -53,6 +53,19 @@
       "result_style": "monospace"
     },
     {
+      "id": "wan_speed_mac",
+      "category": "info",
+      "name": "WAN port connected speed and MAC address",
+      "control": "toggle-display",
+      "script": "bin/modules/wan_speed_mac.sh",
+      "trigger": "boot",
+      "live": true,
+      "run_args": [],
+      "disable_args": null,
+      "check_args": [],
+      "disabled": true
+    },
+    {
       "id": "eth_speed",
       "category": "info",
       "name": "LAN port connected speed",
@@ -304,7 +317,7 @@
       "script": "bin/modules/syno_clean_coredumps.sh",
       "trigger": "boot",
       "live": false,
-      "run_args": [],
+      "run_args": ["--age", "7"],
       "disable_args": null,
       "check_args": ["--check"]
     },

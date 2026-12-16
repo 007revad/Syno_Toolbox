@@ -12,7 +12,7 @@
     <body style="font-family:Verdana,Arial,sans-serif;color:#222; font-size:13px;">
         <h2 style="color:#1B8AED; font-size:18px;">Info</h2>
         <p>
-            The <strong>Info</strong> tab shows you lots of information about your Synology NAS.
+            The <strong>Info</strong> tab shows you lots of information about your Synology NAS or Router.
         </p>
 
         <h2 style="color:#1B8AED; font-size:18px;">Packages</h2>
@@ -32,6 +32,7 @@
         <p>
             The <strong>Snapshots</strong> tab shows you the current status of your snapshots and 
             which shared folders do or do not have snapshots or immutable snapshots enabled.<br>
+            Not available on Synology Routers.
         </p>
 
         <h2 style="color:#1B8AED; font-size:18px;">CPU Usage</h2>
@@ -39,7 +40,8 @@
             When enabled, the <strong>CPU Usage</strong> tab shows the average CPU usage of 
             intervals set in it's <strong>Settings</strong> (1, 5, 10, 15, 20 25 or 30 minutes). 
             The last 30 hours of logs are kept.
-            Enable and Save to turn it on, and disable and Save to turn it back off.
+            Enable and Save to turn it on, and disable and Save to turn it back off.<br>
+            Not available on Synology Routers.
         </p>
 
         <h2 style="color:#1B8AED; font-size:18px;">Tools</h2>
@@ -84,7 +86,8 @@
         <div class="section">
             <h4 style="color:#1B8AED;">Check HTTP/2 in nginx</h4>
             <p>
-                Shows if your Synology's currently loaded nginx config is exploitable via NGINX2Root.
+                Shows if your Synology's currently loaded nginx config is exploitable via NGINX2Root.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -161,7 +164,8 @@
                 Only needed if the drives require more spinup power than the NAS or
                 expansion unit's power supply can provide.<br>
                 The tool's status area shows the status of compatible drives or 
-                if no compatible drives were found.
+                if no compatible drives were found.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -170,7 +174,8 @@
             <p>
                 Enables using Secure Erase in Storage Manager for drives in a Synology eSATA, 
                 Infiniband and USB C expansion units.<br>
-                Do <strong>NOT</strong> reboot until the secure erase is finished.
+                Do <strong>NOT</strong> reboot until the secure erase is finished.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -179,7 +184,8 @@
             <p>
                 Uninstalls Synology Active Insight if it's installed. If enabled, when Syno Toolbox
                 starts it will uninstall Active Insight after a DSM update has re-installed it.<br>
-                The tool's status line shows whether Active Insight is currently installed.
+                The tool's status line shows whether Active Insight is currently installed.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -188,7 +194,8 @@
             <p>
                 Periodically checks that your NAS is still connected to its
                 configured UPS server, at the interval you choose from the
-                <strong>Frequency</strong> dropdown.
+                <strong>Frequency</strong> dropdown.<br>
+                Not available on Synology Routers.
             </p>
         </div> -->
 
@@ -196,8 +203,8 @@
             <h4 style="color:#1B8AED;">DSM Configuration Backup and Export</h4>
             <p>
                 Automatically backs up your DSM configuration on a schedule,
-                and optionally sends a copy to up to two other NAS running
-                Syno Toolbox.
+                and optionally sends a copy to up to two other NAS running Syno Toolbox.<br>
+                Not available on Synology Routers.
             </p>
             <ol>
                 <li>
@@ -262,7 +269,8 @@
                 remote NAS destinations for pushing a copy to another NAS -
                 see <strong>DSM Configuration Backup</strong> above; it's
                 the same setting shared by all three backup tools.<br>
-                The tool's status area shows if a backup exists for the current DSM version.
+                The tool's status area shows if a backup exists for the current DSM version.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -278,7 +286,8 @@
                 remote NAS destinations for pushing a copy to another NAS -
                 see <strong>DSM Configuration Backup</strong> above; it's
                 the same setting shared by all three backup tools.<br>
-                The tool's status area shows if a backup exists for the current DSM version.
+                The tool's status area shows if a backup exists for the current DSM version.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -290,7 +299,8 @@
                 <strong>Sequential I/O (kb)</strong>. Tick the volume(s) you want this
                 applied to. Only available if your NAS has an SSD cache configured.<br>
                 Disable and click Save to change it back to the DSM 7 default of 1024 kb.<br>
-                The tool's status line shows whether one was found.
+                The tool's status line shows whether one was found.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -308,7 +318,8 @@
                 <li>Enabling RAID F1 is independent of SHR or RAID Group.</li>
                 <li>RAID F1 requires 3 or more SSDs of the same type: SATA, SAS or NVMe.</li>
                 </ul>
-                The tool's status area shows the pool's current RAID type and whether RAID F1 is enabled.
+                The tool's status area shows the pool's current RAID type and whether RAID F1 is enabled.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -318,7 +329,8 @@
                 Restore RS3621xs+ and RS3621RPxs Quiet mode and Cool mode fan speeds back to 
                 how it was before DSM 7.3.2.<br>
                 Not needed on other models or older DSM versions and the status line will 
-                indicate if the script isn't applicable to your model or DSM version.
+                indicate if the script isn't applicable to your model or DSM version.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -327,7 +339,8 @@
             <p>
                 Enable or disable logging in to SSH as root and setting the root password. Useful
                 for connecting to your Synology in WinSCP to browse the file system as root.
-                The tool's status area shows if SSH root login is enabled and if SSH is enabled.
+                The tool's status area shows if SSH root login is enabled and if SSH is enabled.<br>
+                Not available on Synology Routers.
             </p>
         </div>
 
@@ -338,7 +351,8 @@
                 reset by an accidental (or deliberate) button press.<br>
                 Also useful if the Synology's reset button is broken and causing random resets. 
                 Remember to re-enable it after getting the reset button replaced.<br>
-                The tool's status line shows whether the reset button is currently enabled or disabled.
+                The tool's status line shows whether the reset button is currently enabled or disabled.<br>
+                Not available on Synology Routers.
             </p>
         </div>
         <br>

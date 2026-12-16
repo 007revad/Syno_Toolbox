@@ -35,7 +35,13 @@ IFS=$'\n'
 CURL_OPTS="-fsSL"
 USER_AGENT="Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/113.0"
 HOST=$(hostname -s)
-OS_NAME=$(synogetkeyvalue /etc.defaults/VERSION os_name)  # DSM, DSMUC,"DSM Enterprise", BSM etc
+OS_NAME="$(synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"  # DSM, DSMUC,"DSM Enterprise", BSM etc
+if [[ -z "$OS_NAME" ]]; then
+    # DSM 7, DSM Enterprise and SRM have os_name
+    # DSM 6 never had os_name at all in either file
+    # DSMUC has no package center
+    OS_NAME="DSM"
+fi
 if [[ "$OS_NAME" == "DSM Enterprise" ]]; then
     ENTERPRISE=yes
 else

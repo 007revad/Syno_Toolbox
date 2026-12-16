@@ -249,7 +249,7 @@ fi
 
 
 # Check rsync
-if [[ $dam -ge 7 ]]; then
+if [[ $dsm -ge 7 ]]; then
     if systemctl status rsyncd >/dev/null; then
         rsync_enabled=yes
         rsync_sshd_port=$(/usr/syno/bin/synogetkeyvalue /etc/synoinfo.conf rsync_sshd_port)

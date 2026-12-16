@@ -13,7 +13,12 @@ if ! uname -a | grep -i synology >/dev/null; then
     exit 1
 fi
 
-os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
+if [[ -z "$os_name" ]]; then
+    # DSM 7, DSM Enterprise and SRM have os_name
+    # DSM 6 never had os_name. DSMUC has no package center
+    os_name="DSM"
+fi
 
 dsm=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
 if [[ "$dsm" -lt "7" ]]; then

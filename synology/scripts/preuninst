@@ -6,7 +6,12 @@ TARGET_DIR="/var/packages/${PKG_NAME}/target"
 BIN_DIR="${TARGET_DIR}/bin"
 
 # Get OS name
-os_name=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
+if [ -z "$os_name" ]; then
+    # DSM 7, DSM Enterprise and SRM have os_name
+    # DSM 6 never had os_name. DSMUC has no package center
+    os_name="DSM"
+fi
 
 # Get DSM build number
 build=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION buildnumber)

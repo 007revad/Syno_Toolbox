@@ -1,0 +1,48 @@
+#format=1
+#--------------------------------------------------------------------
+# SRM builds at risk of known critical vulnerabilities.
+# Read by dsm_version.sh (fetched from GitHub, cached for 24 hours, with a
+# copy bundled in the package as a fallback).
+#
+# Line format (pipe separated):
+#   build|fixed_in_update|target
+#
+#   build            SRM build number from /etc.defaults/VERSION (digits only)
+#   fixed_in_update  warn when the installed update (smallfixnumber) is lower
+#                    than this number, or "-" to warn for every update of
+#                    this build because the fix is in a newer build
+#   target           what to tell the user to install. Letters, digits,
+#                    spaces, dots and hyphens only.
+#
+# Warning shown: WARNING: At risk of critical vulnerabilities. Update to <target> or above.
+#
+# SRM updates are cumulative, so only the newest fix for each build is needed.
+# Lines starting with # and blank lines are ignored.
+#
+#--------------------------------------------------------------------
+# Synology-SA-26:20 NGINX2Root
+# https://www.synology.com/en-global/security/advisory/Synology_SA_26_20
+# Synology-SA-26:21 DSM, BeeStation OS
+# https://www.synology.com/en-global/security/advisory/Synology_SA_26_21
+#
+# SRM 1.3	Not affected	N/A
+# SRM 1.2	Not affected	N/A
+#
+#--------------------------------------------------------------------
+# For older security advisories see:
+# https://www.synology.com/en-global/releaseNote/SRM
+#--------------------------------------------------------------------
+
+#version=1.0.2
+
+# SRM 1.3
+#9366|3|1.3.2-9366-3
+9346|-|1.3.2-9366-3
+9193|-|1.3.2-9366-3
+
+# SRM 1.2
+8227|-|1.3.2-9366-3
+
+# SRM 1.1
+6941|-|1.2.5-8227-11
+

@@ -355,7 +355,7 @@ jobs:
             # API leaves a disabled module out of getstate, so main.js never
             # shows its row, and main.js hides a tab that has no modules left
             # (Snapshots, CPU Usage). To change the list, edit SRM_DISABLED.
-            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected config_backup synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage"
+            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected config_backup synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage btrfs_scrub_status_and_errors memory_info wol_status eth_speed network_mac check_http2"
             manifest="$pkgdir/conf/modules.json"
             if [ ! -f "$manifest" ]; then
               echo "::error::conf/modules.json not found in package"
@@ -371,8 +371,22 @@ jobs:
               "$manifest" > "$manifest.new"
             mv "$manifest.new" "$manifest"
 
+            # Modules that only work on SRM are "disabled": true in modules.json
+            # so DSM never shows them. The SRM package enables them here.
+            # To change the list, edit SRM_ENABLED.
+            SRM_ENABLED="wan_speed_mac"
+            missing=$(jq -r --arg ids "$SRM_ENABLED" '($ids | split(" ")) - [.modules[].id] | .[]' "$manifest")
+            if [ -n "$missing" ]; then
+              echo "::error::SRM_ENABLED has ids that are not in modules.json: $missing"
+              exit 1
+            fi
+            jq --arg ids "$SRM_ENABLED" '($ids | split(" ")) as $e
+              | .modules |= map(if ([.id] | inside($e)) then del(.disabled) else . end)' \
+              "$manifest" > "$manifest.new"
+            mv "$manifest.new" "$manifest"
+
             # The SRM package says SRM where the UI text says DSM. Only the
-            # UI text is changed: main.js, modules.json and the help pages
+            # UI text is changed: main.js, modules.json and the help pages.
             # The module scripts are left alone, since they
             # compare against real DSM output. main.js's failed-logins
             # v === "DSM" comparison is protected because the log's service

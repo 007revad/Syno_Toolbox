@@ -36,6 +36,13 @@
 # redirects to en-global, which may still be serving the stale page.
 #------------------------------------------------------------------------------
 
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
+if [[ -z "$os_name" ]]; then
+    # DSM 7, DSM Enterprise and SRM have os_name
+    # DSM 6 never had os_name. DSMUC has no package center
+    os_name="DSM"
+fi
+
 URL="https://www.synology.com/en-global/security/advisory"   # shown in reports
 # Every one of these is fetched and merged. At least one must work.
 # Order matters on a tie (same "Last Updated" on several sites): the first wins.
@@ -87,9 +94,14 @@ fail(){
 }
 
 is_schedule_running(){ 
+    [ "$os_name" = "SRM" ] && return 1  # SRM has no task scheduler
+
     # $1 is script's filename. e.g. syno_hdd_db.sh etc
     local file="/usr/syno/etc/esynoscheduler/esynoscheduler.db"
     local rows offset task status pid result
+
+    # No Task Scheduler database (e.g. SRM) = not running from Task Scheduler
+    [ -f "$file" ] || return 1
 
     # Get number of rows in database
     rows=$(sqlite3 "${file}" <<ECNT
@@ -303,7 +315,8 @@ merge_lists(){
     END { for (k in best) print best[k] }' "$@" | LC_ALL=C sort -t"$(printf '\t')" -k1,1r
 }
 
-tmp_dir="$(mktemp -d)" || fail "Could not create temp directory"
+tmp_dir="/tmp/syno_advisory_check.$$.$RANDOM"
+mkdir -m 700 "$tmp_dir" || fail "Could not create temp directory"
 trap 'rm -rf "$tmp_dir"' EXIT
 
 new_list="$tmp_dir/new.tsv"

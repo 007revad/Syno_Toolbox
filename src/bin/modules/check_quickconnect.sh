@@ -29,7 +29,12 @@ misc_conf="$dir/misc.conf"
 status_file=${QC_STATUS:-/tmp/.synorelayd.status}
 svc_cfg=${QC_SVC_CFG:-/usr/syno/etc/synoservice.override/synorelayd.cfg}
 
-os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
+if [[ -z "$os_name" ]]; then
+    # DSM 7, DSM Enterprise and SRM have os_name
+    # DSM 6 never had os_name. DSMUC has no package center
+    os_name="DSM"
+fi
 
 dsm="$(synogetkeyvalue /etc.defaults/VERSION majorversion)"
 [ "$dsm" -ge 7 ] && vardir=var || vardir=etc

@@ -3,7 +3,7 @@
 # Show LAN ports' MAC address
 #--------------------------------------------------------------------
 
-scriptver="v1.0.0-toolbox"
+scriptver="v1.0.1-toolbox"
 scriptname=network_mac
 
 # Check script is running on a Synology NAS
@@ -26,7 +26,7 @@ eth_to_lan(){
     lan="LAN $((num +1))"
 }
 
-readarray -t ethports <<< "$(ls /sys/class/net/ | grep '^eth')"
+readarray -t ethports <<< "$(ls /sys/class/net/ | grep -E '^eth[0-9]+$')"
 
 for p in "${ethports[@]}"; do
     eth_to_lan "$p"
