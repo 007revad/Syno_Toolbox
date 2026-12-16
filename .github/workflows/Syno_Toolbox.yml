@@ -209,6 +209,21 @@ jobs:
           grep -q "\"${MAIN_JS_NAME}-${version}\.js\"" src/ui/config \
           || { echo "::error::config was not updated with ${MAIN_JS_NAME}-${version}.js"; exit 1; }
 
+      # SRM 1.3 has no bash (BusyBox ash only), so the SRM package bundles
+      # static bash 5.2 binaries (armv7-hf and aarch64). They live in srm/bash/
+      # in the repo, outside src/, so the package builder never puts them in
+      # the DSM 6/7 packages. Fail early if one is missing.
+      - name: Check SRM bundled binaries
+        if: steps.check_assets.outputs.spk_count == '0' && matrix.arch == 'kvmx64'
+        run: |
+          set -euo pipefail
+          for f in srm/bash/bash-armv7-hf-static srm/bash/bash-aarch64-static; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing"
+              exit 1
+            fi
+          done
+
       - name: Synology Package Builder Github Action
         if: steps.check_assets.outputs.spk_count == '0'
         #uses: tomgrv/synology-package-builder@v1.3.0
@@ -300,6 +315,115 @@ jobs:
           rm -rf "$tmpdir/helper"
           tar -cf "$dsm6" -C "$tmpdir" $(ls "$tmpdir")
           rm -rf "$tmpdir"
+          ls -l ./dist
+
+      # SRM 1.3 package, made from the x86_64 job's DSM 6 package (same recipe as
+      # Syno_Package_Source_Manager's SRM step). Differences from DSM 6:
+      #  - INFO: arch noarch, SRM os_min_ver/os_max_ver, no install_dep_packages
+      #  - package.tgz is gzip (SRM can't unpack the xz that the builder makes)
+      #  - SRM has no bash, so static bash 5.2 is bundled (postinst symlinks
+      #    bin/bash to the one that runs) and every bash script's shebang
+      #    points at bin/bash
+      #  - files that only run on x86_64 or DSM 7 are removed
+      #  - no install/uninstall wizard: Toolbox only adds the package source
+      #    feed (srm_package_source.sh install), it never turns the Community
+      #    tab on or off
+      # Keep package.tgz first in the tar, like the SRM package that installed.
+      - name: Create noarch package for SRM 1.3
+        if: steps.check_assets.outputs.spk_count == '0' && matrix.arch == 'kvmx64'
+        run: |
+          set -euo pipefail
+          PKG_ID="Syno_Toolbox"   # same name that api.cgi and postinst use
+          BASH_PATH="/var/packages/${PKG_ID}/target/bin/bash"
+
+          for f in ./dist/${SPK_PREFIX}-${{ steps.arch_label.outputs.label }}-*-DSM-6.x.spk; do
+            srm="${f/${{ steps.arch_label.outputs.label }}/noarch}"
+            srm="${srm/DSM-6.x/SRM-1.3.x}"
+            tmpdir=$(mktemp -d)
+            pkgdir=$(mktemp -d)
+            tar -xf "$f" -C "$tmpdir"
+            tar -xf "$tmpdir/package.tgz" -C "$pkgdir"
+            rm -f "$tmpdir/package.tgz"
+
+            # The package source helper and the screenshot copier must be in
+            # the built package (src/ui/bin/ and the lifecycle scripts folder)
+            if [ ! -f "$pkgdir/ui/bin/srm_package_source.sh" ]; then
+              echo "::error::ui/bin/srm_package_source.sh is not in the package"
+              exit 1
+            fi
+            if [ ! -f "$tmpdir/scripts/srm-screenshots" ]; then
+              echo "::error::scripts/srm-screenshots is not in the package"
+              exit 1
+            fi
+            if ! ls "$pkgdir"/ui/srm-screenshots/*.png >/dev/null 2>&1; then
+              echo "::warning::no PNG files in ui/srm-screenshots"
+            fi
+
+            # Files that only run on x86_64 or on DSM 7 (x86_64 helper,
+            # x86_64 drive tools, x86 arp-scan) are not used on SRM
+            rm -rf "$pkgdir/bin/helper"
+            rm -f "$pkgdir/bin/openSeaChest_Configure" "$pkgdir/bin/openSeaChest_PowerControl"
+            rm -f "$pkgdir/bin/x86_64/arp-scan" "$pkgdir/bin/i686/arp-scan"
+            rmdir "$pkgdir/bin/x86_64" "$pkgdir/bin/i686" 2>/dev/null || true
+
+            # Bundled static bash binary. postinst keeps the one that
+            # runs on the router and symlinks bin/bash to it.
+            for b in bash-armv7-hf-static bash-aarch64-static; do
+              cp "$GITHUB_WORKSPACE/srm/bash/$b" "$pkgdir/bin/$b"
+              chmod 555 "$pkgdir/bin/$b"
+            done
+
+            # Every script with a bash shebang (#!/bin/bash, #!/usr/bin/env bash)
+            # uses the bundled bash. Files that don't start with "#!" (binaries)
+            # are skipped.
+            while IFS= read -r s; do
+              [ "$(head -c 2 "$s")" = "#!" ] || continue
+              case "$(head -n 1 "$s")" in
+                *bash*) sed -i "1s|^#!.*bash.*\$|#!${BASH_PATH}|" "$s" ;;
+              esac
+            done < <(find "$pkgdir" -type f)
+            for s in ui/api.cgi bin/synotoolbox_api.sh; do
+              if [ ! -f "$pkgdir/$s" ]; then
+                echo "::error::$s not found in package"
+                exit 1
+              fi
+              if [ "$(head -n 1 "$pkgdir/$s")" != "#!${BASH_PATH}" ]; then
+                echo "::error::shebang of $s was not updated"
+                exit 1
+              fi
+            done
+
+            # SRM's desktop is served from /webman/index.cgi, so a relative
+            # src="webman/3rdparty/..." resolves to /webman/webman/... and
+            # gives a 404. DSM 6/7 are served from / so they need the relative
+            # form; only the SRM package gets the absolute one.
+            js=$(ls "$pkgdir"/ui/${MAIN_JS_NAME}-*.js 2>/dev/null | head -n 1)
+            if [ -z "$js" ]; then
+              echo "::error::${MAIN_JS_NAME}-*.js not found in package"
+              exit 1
+            fi
+            sed -i 's|src="webman/3rdparty/|src="/webman/3rdparty/|' "$js"
+            if grep -nE "['\"]webman/3rdparty/" "$js"; then
+              echo "::warning::$js still has relative webman/3rdparty/ paths - check they work on SRM"
+            fi
+
+            # SRM needs gzip, not the xz that the package builder makes
+            (cd "$pkgdir" && tar -czf "$tmpdir/package.tgz" $(ls -A))
+            md5=$(md5sum "$tmpdir/package.tgz" | cut -d' ' -f1)
+
+            sed -i -E 's/^arch=".*"/arch="noarch"/' "$tmpdir/INFO"
+            sed -i -E 's/^os_min_ver=".*"/os_min_ver="1.3-9193"/' "$tmpdir/INFO"
+            sed -i -E 's/^os_max_ver=".*"/os_max_ver="2.9-99999"/' "$tmpdir/INFO"
+            sed -i -E '/^install_dep_packages=/d' "$tmpdir/INFO"
+            sed -i -E "s/^checksum=\".*\"/checksum=\"${md5}\"/" "$tmpdir/INFO"
+            sed -i -E "s/^extractsize=\".*\"/extractsize=\"$(du -sk "$pkgdir" | cut -f1)\"/" "$tmpdir/INFO"
+            for k in arch os_min_ver os_max_ver checksum extractsize; do
+              grep -q "^${k}=" "$tmpdir/INFO" || { echo "::error::$k missing from INFO"; exit 1; }
+            done
+
+            (cd "$tmpdir" && tar -cf "$OLDPWD/$srm" package.tgz INFO $(ls -A | grep -vxF -e package.tgz -e INFO))
+            rm -rf "$tmpdir" "$pkgdir"
+          done
           ls -l ./dist
 
       - name: Upload Package
