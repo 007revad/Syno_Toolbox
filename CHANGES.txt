@@ -1,3 +1,6 @@
+v2.0.47
+- Bug fix for users in the administrators group with a backslash in their username.
+
 v2.0.46
 - Added package for Synology routers running SRM 1.3 or later.
 - Updated Help to include the new modules added in v1.0.45.

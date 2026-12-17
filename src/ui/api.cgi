@@ -116,11 +116,12 @@ run_privileged_stdin() {
 #  - Any failure, or anything unexpected, is "not authorised".
 
 is_admin() {
-    # $1 = user name, already checked against a strict pattern by the caller
-    awk -F: -v u="$1" '
+    # $1 = user name, any characters. It goes in through the environment, not
+    # awk -v, so awk doesn't process escapes in it, and it is only compared.
+    U="$1" awk -F: '
         $1=="administrators" {
             n=split($4,a,",")
-            for (i=1;i<=n;i++) if (a[i]==u) found=1
+            for (i=1;i<=n;i++) if (a[i]==ENVIRON["U"]) found=1
         }
         END { exit !found }' /etc/group
 }
