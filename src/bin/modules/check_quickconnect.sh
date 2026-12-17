@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Checks whether QuickConnect is enabled and, if so, whether DSM access via
 # QuickConnect is enabled (Advanced Settings > Applications/Services > DSM).
 #

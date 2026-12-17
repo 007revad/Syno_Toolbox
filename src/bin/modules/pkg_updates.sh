@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #------------------------------------------------------------------------------
 # Original script by Adama on synology-forum.de
 # https://www.synology-forum.de/threads/download-station-neue-version-4-1-1-5008.141032/post-1271430
@@ -27,6 +27,26 @@ EXCLUSION=$(/usr/syno/bin/synogetkeyvalue $TOOLBOX_CONF pkg_updates_exclude)
 
 #------------------------------------------------------------------------------
 
+# Returns 0 (true) if version $1 is newer than $2. Doesn't rely on 'sort -V'
+# (not available in SRM's sort), so it works the same on DSM 6, DSM 7 and SRM.
+version_gt() {
+    local IFS=.
+    local -a a=(${1//[-_]/.}) b=(${2//[-_]/.})
+    local i x y len=${#a[@]}
+    (( ${#b[@]} > len )) && len=${#b[@]}
+    for ((i=0; i<len; i++)); do
+        x=${a[i]:-0}; y=${b[i]:-0}
+        if [[ $x =~ ^[0-9]+$ && $y =~ ^[0-9]+$ ]]; then
+            (( 10#$x > 10#$y )) && return 0
+            (( 10#$x < 10#$y )) && return 1
+        else
+            [[ "$x" > "$y" ]] && return 0
+            [[ "$x" < "$y" ]] && return 1
+        fi
+    done
+    return 1
+}
+
 #set -euo pipefail
 set -eEuo pipefail
 trap 'echo >&2 "Error: exited with status $? at line $LINENO: $BASH_COMMAND"' ERR
@@ -52,8 +72,8 @@ ARCH="$(uname -a | awk '{print $NF}' | cut -d"_" -f2)"
 MAJOR=$(synogetkeyvalue /etc.defaults/VERSION majorversion)
 MINOR=$(synogetkeyvalue /etc.defaults/VERSION minorversion)
 BUILD=$(synogetkeyvalue /etc.defaults/VERSION buildnumber)
-MICRO=$(synogetkeyvalue /etc.defaults/VERSION micro)
-NANO=$(synogetkeyvalue /etc.defaults/VERSION nano)
+MICRO=$(synogetkeyvalue /etc.defaults/VERSION micro); MICRO=${MICRO:-0}
+NANO=$(synogetkeyvalue /etc.defaults/VERSION nano);  NANO=${NANO:-0}
 UNIQUE=$(synogetkeyvalue /etc.defaults/synoinfo.conf unique)
 UNIQUE_ENC=$(echo "$UNIQUE" | sed 's/+/%2B/g')
 LANGUAGE=$(synogetkeyvalue /etc/synoinfo.conf maillang)
@@ -63,10 +83,25 @@ UPDATE_CHANNEL=$(synogetkeyvalue /etc/synoinfo.conf package_update_channel)
 GROUP_ID=0
 
 # Get installed packages list (skip system hidden packages)
-if [[ -n "$EXCLUSION" ]]; then
-    mapfile -t PACKAGES_TMP < <( synopkg list --name | grep -E -v "$EXCLUSION" | sort )
+if [[ "$OS_NAME" == "SRM" ]]; then
+    # On SRM synopkg list --name ignores --name and the output is different
+    # to DSM 6 and 7 so get installed packages list from /var/packages
+    PACKAGES_TMP=()
+    for d in /var/packages/*/; do
+        p="$(basename "$d")"
+        if [[ -f "/var/packages/${p}/INFO" ]]; then
+            PACKAGES_TMP+=("$p")
+        fi
+    done
+    if [[ -n "$EXCLUSION" ]]; then
+        mapfile -t PACKAGES_TMP < <( printf '%s\n' ${PACKAGES_TMP[@]+"${PACKAGES_TMP[@]}"} | grep -E -v "$EXCLUSION" )
+    fi
 else
-    mapfile -t PACKAGES_TMP < <( synopkg list --name | sort )
+    if [[ -n "$EXCLUSION" ]]; then
+        mapfile -t PACKAGES_TMP < <( synopkg list --name | grep -E -v "$EXCLUSION" | sort )
+    else
+        mapfile -t PACKAGES_TMP < <( synopkg list --name | sort )
+    fi
 fi
 PACKAGES=()
 # ${arr[@]+"${arr[@]}"} instead of "${arr[@]}": DSM 6's older bash treats an
@@ -127,7 +162,7 @@ for ADVISORY in ${ADVISORIES[@]+"${ADVISORIES[@]}"}; do
             continue
         elif [[ "$FIXED" == "none" ]]; then
             FIXED_SHOW="No fix (end of life)"
-        elif [[ "$(printf '%s\n' "$FIXED" "$INSTALLED" | sort -V | head -n1)" != "$FIXED" ]]; then
+        elif version_gt "$FIXED" "$INSTALLED"; then
             FIXED_SHOW="$FIXED"  # Installed is older than fixed
         else
             continue
@@ -199,16 +234,26 @@ MESSAGE_B+='<table>
 <tbody>'
 
 # Synology packages
+if [[ "$OS_NAME" == "SRM" ]]; then
+    pkgupdate=pkgupdate
+else
+    pkgupdate=pkgupdate7
+fi
 declare -A SYNOLOGY_ROW
 while IFS=$'\t' read -r pkg row; do
     SYNOLOGY_ROW["$pkg"]="$row"
-done < <(curl -sL "https://pkgupdate7.synology.com/packagecenter/v3/getList?package_update_channel=${UPDATE_CHANNEL}&unique=${UNIQUE_ENC}&build=${BUILD}&major=${MAJOR}&language=${LANGUAGE}&micro=${MICRO}&arch=${ARCH}&minor=${MINOR}&timezone=${TIMEZONE}&group_id=${GROUP_ID}&nano=${NANO}" | jq -r '.packages[] | "\(.package)\t\(tostring)"')
+done < <(curl -sL "https://${pkgupdate}.synology.com/packagecenter/v3/getList?package_update_channel=${UPDATE_CHANNEL}&unique=${UNIQUE_ENC}&build=${BUILD}&major=${MAJOR}&language=${LANGUAGE}&micro=${MICRO}&arch=${ARCH}&minor=${MINOR}&timezone=${TIMEZONE}&group_id=${GROUP_ID}&nano=${NANO}" | jq -r '.packages[] | "\(.package)\t\(tostring)"')
 
 # SynoCommunity packages
+if [[ "$OS_NAME" == "SRM" ]]; then
+    synocommunity=synocomm.007daver.workers.dev
+else
+    synocommunity=packages.synocommunity.com
+fi
 declare -A SYNOCOMMUNITY_ROW
 while IFS=$'\t' read -r pkg row; do
     SYNOCOMMUNITY_ROW["$pkg"]="$row"
-done < <(curl -sL "https://packages.synocommunity.com/?package_update_channel=${UPDATE_CHANNEL}&unique=${UNIQUE_ENC}&build=${BUILD}&major=${MAJOR}&language=${LANGUAGE}&micro=${MICRO}&arch=${ARCH}&minor=${MINOR}&timezone=${TIMEZONE}&group_id=${GROUP_ID}&nano=${NANO}" | jq -r '.packages[] | "\(.package)\t\(tostring)"')
+done < <(curl -sL "https://${synocommunity}/?package_update_channel=${UPDATE_CHANNEL}&unique=${UNIQUE_ENC}&build=${BUILD}&major=${MAJOR}&language=${LANGUAGE}&micro=${MICRO}&arch=${ARCH}&minor=${MINOR}&timezone=${TIMEZONE}&group_id=${GROUP_ID}&nano=${NANO}" | jq -r '.packages[] | "\(.package)\t\(tostring)"')
 
 # spkrepo.007revad packages
 declare -A SPKREPO_ROW
@@ -239,7 +284,7 @@ for PACKAGE in ${PACKAGES[@]+"${PACKAGES[@]}"}; do
 
     if [[ -n "${ROW:-}" ]]; then
         VERSION=$(jq -r '.version' <<< "$ROW")
-        if [[ "$(printf '%s\n' "$VERSION" "$INSTALLED" | sort -V | head -n1)" != "$VERSION" ]]; then
+        if version_gt "$VERSION" "$INSTALLED"; then
             LINK=$(jq -r '.link' <<< "$ROW")
             CHANGELOG=$(jq -r '.changelog' <<< "$ROW")
             MESSAGE_B+='<tr><td class="no-wrap">'"$PACKAGE_NAME"'</td><td class="no-wrap">'"$INSTALLED"'</td><td class="no-wrap"><a href="'"$LINK"'">'"$VERSION"'</a></td><td class="notes">'"$CHANGELOG"'</td></tr>'

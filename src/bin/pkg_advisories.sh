@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck shell=bash
 #------------------------------------------------------------------------------
 # pkg_advisories.sh - security advisory data for pkg_updates.sh
@@ -79,11 +79,12 @@ php2shell_fixed() {
 #node2shell_packages() {
 #    printf '%s\n' Chat
 #}
-
+#
 #node2shell_fixed() {
 #    case "$1" in
 #        Chat)
 #            echo "1.2.5-0240"  # Chat Client - Chat Server
+#            ;;
 #    esac
 #}
 

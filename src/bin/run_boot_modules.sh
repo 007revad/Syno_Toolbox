@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # run_boot_modules.sh
 # Called from start-stop-status on "start" (already running as root -
 # no sudo needed here, unlike synotoolbox_api.sh which is reached via

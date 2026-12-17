@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #----------------------------------------------------------
 # Syno_Toolbox module: failed_logins.sh
 # Failed DSM web UI / web API and SSH sign-ins in the last 24 hours, read

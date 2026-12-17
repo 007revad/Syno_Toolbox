@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # conf_lib.sh
 # Shared conf read/write wrapper functions for Syno_Toolbox.
 # Source this from any module script or from synotoolbox_api.sh:

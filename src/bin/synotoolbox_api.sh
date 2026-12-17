@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #----------------------------------------------------------
 # synotoolbox_api.sh
 # Privileged root-side action script for Syno_Toolbox.

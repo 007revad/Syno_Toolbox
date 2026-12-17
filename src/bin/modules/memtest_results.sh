@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 # 2021-07-22T13:26:01-07:00 SYN-NAS-A findhostd: util_fhost.c:1378 Memtest passed!
 # 2021-07-22T13:26:01-07:00 SYN-NAS-A findhostd: util_fhost.c:1378 Memtest passed!

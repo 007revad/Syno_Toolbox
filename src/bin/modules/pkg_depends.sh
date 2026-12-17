@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #----------------------------------------------------------
 # Syno_Toolbox module: pkg_depends.sh
 # Lists packages that depend on other packages or services.

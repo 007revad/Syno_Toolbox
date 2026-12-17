@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #--------------------------------------------------------------------
 # Generic DSM Task Scheduler helper (SYNO.Core.TaskScheduler) - shared
 # across packages/modules, not specific to any one of them. Every

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #----------------------------------------------------------
 # Syno_Toolbox module: pkg_recent.sh
 # Lists successful package installs / upgrades from synopkg.log,

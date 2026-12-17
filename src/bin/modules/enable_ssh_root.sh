@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Enable SSH root access
 
 scriptname="enable_ssh_root"

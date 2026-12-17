@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #--------------------------------------------------------------------------------
 # snapshot_check.sh - Syno_Toolbox "Snapshots" tab
 #

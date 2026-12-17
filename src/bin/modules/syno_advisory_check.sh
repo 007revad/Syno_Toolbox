@@ -109,6 +109,9 @@ SELECT COUNT(*) from task;
 .quit
 ECNT
 )
+    # If sqlite3 failed, don't loop forever
+    [[ $rows =~ ^[0-9]+$ ]] || return 1
+
     # Check if script is running from task scheduler
     offset="0"
     while [[ $rows != "$offset" ]]; do
