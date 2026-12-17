@@ -129,7 +129,9 @@ require_auth() {
     local user
     user=$(/usr/syno/synoman/webman/modules/authenticate.cgi 2>/dev/null | head -n1)
 
-    if [[ "$user" =~ ^[A-Za-z0-9._@-]+$ ]]; then
+    # DSM user names can contain spaces and other characters (e.g. "DS Admin"),
+    # so only reject an empty name or one with control characters.
+    if [[ -n "$user" && ! "$user" =~ [[:cntrl:]] ]]; then
         if is_admin "$user"; then
             return 0
         fi
