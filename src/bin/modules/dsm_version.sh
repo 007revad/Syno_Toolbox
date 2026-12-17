@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2034
 
-scriptver="v1.2.1-toolbox"
+scriptver="v1.2.2-toolbox"
 #script=DSM_Version
 #repo="007revad/DSM_Version"
 scriptname=dsm_version
@@ -238,10 +238,8 @@ if [[ $os_name != "SRM" ]]; then
         MINOR=$(echo "$UPDATE_JSON" | grep -o '"iMinor":[0-9]*' | head -1 | cut -d: -f2)
         MICRO=$(echo "$UPDATE_JSON" | grep -o '"iMicro":[0-9]*' | cut -d: -f2)
 
-        #echo "Update available: type=$UPDATE_TYPE build=$BUILD nano=$NANO unique=$UNIQUE"
-
-        if [[ $NANO -gt 0 ]]; then UPDATE_TEXT=" Update "; fi
-        echo "Update available: $os_name ${MAJOR}.${MINOR}.${MICRO}-${BUILD}${UPDATE_TEXT}$NANO"
+        if [[ $NANO -gt 0 ]]; then UPDATE_TEXT=" Update $NANO"; else UPDATE_TEXT=""; fi
+        echo "Update available: $os_name ${MAJOR}.${MINOR}.${MICRO}-${BUILD}${UPDATE_TEXT}"
         update_available="yes"
     fi
 else

@@ -1,4 +1,5 @@
 v2.0.47
+- Bug for showing DSM/SRM available updates with an extra 0 on the build number if it was not an "Update #".
 - Bug fix for users in the administrators group with a backslash in their username.
 
 v2.0.46

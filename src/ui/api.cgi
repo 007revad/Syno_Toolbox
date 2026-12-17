@@ -160,6 +160,7 @@ POST)
         parse_kv "${QUERY_STRING}"
         ACTION="${PARAM[action]}"
         FILENAME="${PARAM[filename]}"
+        FILENAME="${FILENAME//[[:cntrl:]]/}"   # Strip control characters
         SECRET="${HTTP_X_TOOLBOX_SECRET:-}"
 
         log "Request: ACTION=${ACTION} filename=${FILENAME}"
@@ -217,6 +218,7 @@ GET)
 esac
 
 ACTION="${PARAM[action]}"
+ACTION="${ACTION//[[:cntrl:]]/}"   # Strip control characters
 log "Request: ACTION=${ACTION}"
 
 # --------- 3. HTTP header output --------------------------------
