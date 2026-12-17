@@ -45,9 +45,16 @@ Available for DSM 7 and DSM 6. Supports x86_64, aarch64, armv7l and i686.
 - Backup Value/Junior model's MTD flash Image and optionally export it to other devices.
 - Enable Sequential I/O for SSD Cache to restore the fast SSD cache speed from DSM 6.
 - Switch between SHR and RAID Group or Enable RAID F1.
+- Set the VMM CPU commit ratio and maximum virtual networks, or restore either setting to the automatic Basic or Pro value.
 - Restore RS3621xs+/RS3621RPxs Quiet and Cool fan modes back to pre DSM 7.3.2 speeds.
 - Enable or disable root SSH login and change the root password.
 - Disable Reset Button if a broken reset button is causing random resets and loss of data.
+
+**VMM Resource Limits**
+
+In the Tools tab, enter a positive whole number and click **Apply** beside the setting. Use **Restore automatic** to remove that setting's override and let VMM choose its default. VMM Basic defaults to a 2× CPU commit ratio and 4 networks. VMM Pro defaults to 4× and 4096 networks.
+
+The tool edits `/usr/syno/etc/ccc/virtualization.conf` and keeps the previous configuration at `/usr/syno/etc/ccc/virtualization.conf.Syno_Toolbox.bak`. These settings are undocumented. The CPU ratio was observed taking effect immediately on DSM 7.2.2-72806 Update 11 with VMM 2.7.0-12229 (Basic). The network override's runtime behavior and persistence across DSM or VMM updates still need verification.
 
 **The Packages tab shows:**
 - Synology, 007revad and SynoCommunity packages that have updates available.
