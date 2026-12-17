@@ -6,6 +6,7 @@ v2.0.46
 - Changed "Cleanup Core Dumps" to only delete core dumps older than 7 days.
 - Bug fix for "Check Access from Internet" synoservice not found error.
 - Bug fix for some modules failing to get the os name and defaulting to DSM (only affected SRM and DSM Enterprise).
+- Bug fix for users in the administrators group with spaces in their username.
 
 v1.0.45
 - Added "Memory Information" module.
