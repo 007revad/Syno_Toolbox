@@ -26,7 +26,7 @@ OS_NAME=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)
 # SRM only: the 007revad package source helper keeps Package Center's feed,
 # icons and screenshots in place while the package runs. Always call it by
 # this /var/packages path - it works out the package name from its own path.
-SRM_HELPER="${PKG_ROOT}/target/ui/bin/srm_package_source.sh"
+SRM_HELPER="${PKG_ROOT}/target/bin/srm_package_source.sh"
 PIDFILE="/tmp/Syno_Toolbox_source_helper.pid"
 
 is_running() {

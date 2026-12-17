@@ -196,6 +196,20 @@ jobs:
           fi
           ls -l src/bin/modules/dsm_version.map
 
+      # Bundle the latest srm_version.map (as of release time) in the spk,
+      # rather than whatever copy happened to be committed in src/bin/modules.
+      - name: Download latest srm_version.map
+        run: |
+          set -euo pipefail
+          mkdir -p src/bin/modules
+          curl -fsSL --retry 3 --retry-delay 5 \
+            "https://raw.githubusercontent.com/007revad/${REPO_NAME}/main/srm_version.map" \
+            -o src/bin/modules/srm_version.map
+          if [ ! -s src/bin/modules/srm_version.map ]; then
+            echo "::error::Downloaded srm_version.map is missing or empty"
+            exit 1
+          fi
+
       - name: Version-stamp main.js filename
         # Also edits config to match new main.js file name
         # Forces DSM to load current file and not cached file after package update
@@ -385,7 +399,7 @@ jobs:
             # API leaves a disabled module out of getstate, so main.js never
             # shows its row, and main.js hides a tab that has no modules left
             # (Snapshots, CPU Usage). To change the list, edit SRM_DISABLED.
-            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected config_backup synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage btrfs_scrub_status_and_errors memory_info wol_status eth_speed network_mac check_http2"
+            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected config_backup synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage btrfs_scrub_status_and_errors memory_info wol_status eth_speed network_mac check_http2 send_wol"
             manifest="$pkgdir/conf/modules.json"
             if [ ! -f "$manifest" ]; then
               echo "::error::conf/modules.json not found in package"
