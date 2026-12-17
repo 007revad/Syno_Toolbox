@@ -371,10 +371,10 @@ check_manual_update() {
     local base_cur="${base_raw:-$buildnumber}"   # SRM has no base= in VERSION
     local dirs_seen=0 fetch_failed="" pat_hrefs
 
-    # Cache key = model + currently installed base. If an update is ever
-    # actually applied, base_cur changes and this naturally invalidates,
-    # so we never show a stale result after a real upgrade.
-    cache_key="${os_name}|${nas_model}|${base_cur}"
+    # Cache key = model + installed base + installed update number. Installing
+    # a full upgrade changes the base; installing a critical/nano update
+    # changes only the update number. Either way the old result is invalid.
+    cache_key="${os_name}|${nas_model}|${base_cur}|${smallfixnumber}"
 
     if [[ -f "$CACHE_FILE" ]]; then
         local file_key file_ts file_line now

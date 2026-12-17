@@ -842,7 +842,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             [r.time, r.service, r.username, r.ip, acct].forEach(function(v, i) {
                 var td = tr.insertCell();
                 td.textContent = v;
-                if (i === 1) { td.className = v === "SSH" ? "tb-fl-svc-ssh" : (v === "DSM" ? "tb-fl-svc-dsm" : ""); }
+                if (i === 1) { td.className = v === "SSH" ? "tb-fl-svc-ssh" : (v === "DSM" || v === "SRM" ? "tb-fl-svc-dsm" : ""); }
                 if (i === 4 && r.known) { td.className = (r.account === "disabled" || r.account === "deleted") ? "tb-fl-disabled" : "tb-fl-yes"; }
             });
         });

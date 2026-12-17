@@ -11,7 +11,7 @@
 scriptver="1.0.3-toolbox"
 
 dsm="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)"
-os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION os_name)"
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
 if [[ -z "$os_name" ]]; then
     # DSM 7, DSM Enterprise and SRM have os_name
     # DSM 6 never had os_name at all in either file
@@ -186,10 +186,11 @@ fi
 
 # Port 6690 (if Synology Drive or Cloud Station are installed)
 readarray -t pkgs_installed < <(/usr/syno/bin/synopkg list --name 2>/dev/null)
-if printf '%s\n' "${pkgs_installed[@]}" | grep -qx "CloudStation"; then
+#  BusyBox grep (SRM) has no -x so anchor the pattern instead
+if printf '%s\n' "${pkgs_installed[@]}" | grep -q "^CloudStation$"; then
     add_port 6690 cloudstation
 fi
-if printf '%s\n' "${pkgs_installed[@]}" | grep -qx "SynologyDrive"; then
+if printf '%s\n' "${pkgs_installed[@]}" | grep -q "^SynologyDrive$"; then
     add_port 6690 synodrive
 fi
 
@@ -259,7 +260,7 @@ if [[ $dsm -ge 7 ]]; then
         fi
     fi
 else
-    if synoservice --status rsyncd >/dev/null; then
+    if synoservice --status rsyncd >/dev/null 2>&1; then
         rsync_enabled=yes
         rsync_sshd_port=$(/usr/syno/bin/synogetkeyvalue /etc/synoinfo.conf rsync_sshd_port)
         add_port 873 rsync
@@ -321,23 +322,41 @@ for p in $extra; do
     add_port "$p" extra
 done
 
-tmp_dir="$(mktemp -d)" || exit 1
+# SRM's BusyBox has no mktemp
+tmp_dir="$(mktemp -d 2>/dev/null)" || {
+    tmp_dir="/tmp/check_internet_access.$$"
+    mkdir -m 700 "$tmp_dir" || exit 1
+}
 trap 'rm -rf "$tmp_dir"' EXIT
 
 # Check all ports in parallel. The worker knows the Synology's Internet IP
 # address from the curl request.
+# Each port is checked over IPv4 and over IPv6, because curl uses IPv6 by
+# default when the host has it, which would leave IPv4 (port forwards) untested.
 for i in "${!ports[@]}"; do
-    curl -k -s --max-time 10 "${checker}?port=${ports[$i]}" \
-        > "$tmp_dir/$i" 2>/dev/null &
+    curl -4 -k -s --max-time 10 "${checker}?port=${ports[$i]}" \
+        > "$tmp_dir/$i.4" 2>/dev/null &
+    curl -6 -k -s --max-time 10 "${checker}?port=${ports[$i]}" \
+        > "$tmp_dir/$i.6" 2>/dev/null &
 done
 wait
 
-# Show results in the order the ports were added
+# Log of every port checked (overwritten each run), next to toolbox.conf
+log_file="$(dirname "$toolbox_conf")/check_internet_access.log"
+if ! { : > "$log_file"; } 2>/dev/null; then log_file=/dev/null; fi
+echo -e "\nCheck run $(date '+%Y-%m-%d %H:%M:%S'): ${#ports[@]} ports to check over IPv4 and IPv6" >> "$log_file"
+
+# Per address family counts and the IP address the checker saw
+declare -A n_ok=() n_open=() fam_ip=()
+
+# Show results in the order the ports were added. Ports that are not
+# accessible are only logged and counted, exposed ports are shown.
 no_checker=0
 for i in "${!ports[@]}"; do
+  for fam in 4 6; do
     port="${ports[$i]}"
     kind="${kinds[$i]}"
-    response=$(cat "$tmp_dir/$i" 2>/dev/null)
+    response=$(cat "$tmp_dir/$i.$fam" 2>/dev/null)
 
     #response='{"ip":"1.2.3.4","port":5000,"reachable":true}'   # debug ################################
     #response='{"ip":"1.2.3.4","port":5000,"reachable":false}'  # debug ################################
@@ -379,11 +398,32 @@ for i in "${!ports[@]}"; do
                     echo "NOTICE: IP $ip $label is accessible from the Internet. Check that the $os_name login is not exposed through it"
                     ;;
             esac
+            n_open[$fam]=$(( ${n_open[$fam]:-0} + 1 ))
+            echo "IPv$fam $ip $label: ACCESSIBLE" >> "$log_file"
         else
-            echo "IP $ip $label is not accessible from the Internet"
+            n_ok[$fam]=$(( ${n_ok[$fam]:-0} + 1 ))
+            echo "IPv$fam $ip $label: not accessible" >> "$log_file"
         fi
+        fam_ip[$fam]="$ip"
     else
-        no_checker=$((no_checker +1))
+        echo "IPv$fam port $port ($kind): no response from checker" >> "$log_file"
+        if [[ $fam == 4 ]]; then
+            # IPv6 may simply not be available, so only IPv4 failures count
+            no_checker=$((no_checker +1))
+        fi
+    fi
+  done
+done
+
+# One summary line per address family
+for fam in 4 6; do
+    [[ -n ${fam_ip[$fam]:-} ]] || continue
+    ok=${n_ok[$fam]:-0}
+    open=${n_open[$fam]:-0}
+    if [[ $open -eq 0 ]]; then
+        echo "IP ${fam_ip[$fam]}: $ok ports checked, none accessible from the Internet"
+    else
+        echo "IP ${fam_ip[$fam]}: $((ok + open)) ports checked, $open accessible (listed above), $ok not accessible"
     fi
 done
 
