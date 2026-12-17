@@ -20,6 +20,13 @@
 # Lines starting with # and blank lines are ignored.
 #
 #--------------------------------------------------------------------
+# SRM 1.3.2 has no Synology-SA advisories, but the release notes say that
+# 1.3.2-9366 Update 2 fixed a security vulnerability and Update 3 fixed
+# multiple security vulnerabilities (details not published).
+# Every router that can run SRM 1.3.0/1.3.1 can run 1.3.2, so all older
+# 1.3.x builds are pointed at 1.3.2-9366 Update 3.
+#
+#--------------------------------------------------------------------
 # Synology-SA-26:20 NGINX2Root
 # https://www.synology.com/en-global/security/advisory/Synology_SA_26_20
 # Synology-SA-26:21 DSM, BeeStation OS
