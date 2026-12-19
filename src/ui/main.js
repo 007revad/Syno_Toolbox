@@ -1,7 +1,7 @@
 Ext.namespace("SYNO.SDS.Syno_Toolbox");
 
 // -----------------------------------------------------------------
-// App entry point
+// App entry point 
 // -----------------------------------------------------------------
 Ext.define("SYNO.SDS._ThirdParty.App.Syno_Toolbox", {
     extend: "SYNO.SDS.AppInstance",
