@@ -13,7 +13,7 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.9-toolbox"
+scriptver="v1.1.10-toolbox"
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
 # peer NAS's own Syno_Toolbox receive_backup endpoint (HTTPS + shared
 # secret), no DSM account/SSH key/File Station 2FA restriction needed.
@@ -24,6 +24,8 @@ fi
 
 PKG_NAME="Syno_Toolbox"
 PKG_ROOT="/var/packages/${PKG_NAME}"
+
+os_name="$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)"
 
 dsm=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
 if [[ $dsm -ge 7 ]]; then
@@ -37,7 +39,7 @@ TOOLBOX_CONF="${VAR_DIR}/toolbox.conf"
 Target_DIR="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backup_target_dir)"
 
 # Check Target_DIR volume is still correct - and fix if share has moved to another volume
-if [[ -n "$Target_DIR" ]]; then
+if [[ $os_name != "SRM" && -n "$Target_DIR" ]]; then
     "$PKG_ROOT/target/bin/check_share_volume.sh" --key=config_backup_target_dir --path="${Target_DIR:?}"
     Target_DIR="$(/usr/syno/bin/synogetkeyvalue $TOOLBOX_CONF config_backup_target_dir)"
 fi
@@ -112,8 +114,13 @@ File_Name="$( hostname )_$( date +%F_%H%M )_${majorversion}.${minorversion}-${bu
 #--------------------------------------------------------------------------
 if [[ $1 == "check" ]]; then
     no_task=""
+    if [[ $os_name == "SRM" ]]; then
+        schedule_name="Syno_Toolbox SRM Configuration Backup"
+    else
+        schedule_name="Syno_Toolbox DSM Configuration Backup"
+    fi
     if /var/packages/Syno_Toolbox/target/bin/task_setup.sh find \
-        --name="Syno_Toolbox DSM Configuration Backup" | grep '"exists":true,"id":' >/dev/null; then
+        --name="$schedule_name" | grep '"exists":true,"id":' >/dev/null; then
         echo -n "Scheduled. "
     else
         echo "Not Scheduled"
@@ -124,7 +131,7 @@ if [[ $1 == "check" ]]; then
     latest_backup=""
     #latest_backup="$(ls "$Target_DIR" | grep -i "$host" | tail -1 2>/dev/null)"
     for f in "$Target_DIR"/*; do
-        base=$(basename -- "$f")
+        base=$(basename "$f")  # SRM's busybox basename prints -- if "basename -- $f" is used
         if [[ ${base,,} == *"${host,,}"* ]]; then
             latest_backup="$base"
         fi

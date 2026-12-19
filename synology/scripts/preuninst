@@ -79,7 +79,7 @@ if [ "$dsm" -ge 7 ]; then
     else
         log_message "preuninst: helper missing or not setuid - scheduled tasks not removed"
     fi
-elif [ ! "$os_name" = SRM ]; then
+else
     API="${BIN_DIR}/synotoolbox_api.sh"
     if [ -x "$API" ]; then
         result="$("$API" run remove_all_schedules 2>&1)"
