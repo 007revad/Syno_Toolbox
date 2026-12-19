@@ -255,6 +255,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '        <button type="button" class="tb-pkg-recent-installed">Recently Installed</button>',
             '        <button type="button" class="tb-pkg-recent-upgraded">Recently Upgraded</button>',
             '        <button type="button" class="tb-pkg-depends">Dependent Packages</button>',
+            '        <button type="button" class="tb-pkg-volumes">Package Volumes</button>',
             '      </div>',
             '      <div class="tb-pkg-frame-wrap"></div>',
             '    </div>',
@@ -428,6 +429,9 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         }).createDelegate(this));
         Ext.fly(el.querySelector(".tb-pkg-depends")).on("click", (function() {
             this.openRecentModal("pkg_depends", "Dependent Packages");
+        }).createDelegate(this));
+        Ext.fly(el.querySelector(".tb-pkg-volumes")).on("click", (function() {
+            this.openRecentModal("pkg_volumes", "Package Volumes");
         }).createDelegate(this));
         Ext.fly(el.querySelector(".tb-recent-close")).on("click", this.closeRecentModal, this);
         Ext.fly(this.recentBackdrop).on("click", (function(ev) {

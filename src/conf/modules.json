@@ -575,6 +575,20 @@
       "note": "Not a rendered row - main.js's Packages tab [Dependent Packages] button calls run against this id and shows the output in a modal. See pkg_recent_installed."
     },
     {
+      "id": "pkg_volumes",
+      "category": "packages",
+      "name": "Package Volumes",
+      "control": "toggle-display",
+      "script": "bin/modules/pkg_volumes.sh",
+      "trigger": "on_save",
+      "live": true,
+      "run_args": [],
+      "disable_args": null,
+      "check_args": null,
+      "hidden_row": true,
+      "note": "Not a rendered row - main.js's Packages tab [Package Volumes] button calls run against this id and shows the output in a modal. See pkg_recent_installed."
+    },
+    {
       "id": "cpu_usage",
       "category": "cpu_usage",
       "name": "CPU Usage",

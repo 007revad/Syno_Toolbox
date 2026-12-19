@@ -31,6 +31,11 @@
 # To run in a shell (replace /volume1/scripts/ with path to script):
 # sudo /volume1/scripts/syno_eunit_secure_erase.sh
 #-------------------------------------------------------------------------------
+# Storage manager only allows using secure on drives in an expansion if 
+# synoinfo.conf contains supportsas="yes" which only high-end models do: 
+# RS18016xs+, RS18017xs+, FS2017, FS3017, FS3400, FS3600, FS6400,
+# SA3200D, SA3400D, SA3400, SA3410, SA3600, SA3610 and HD6500
+#-------------------------------------------------------------------------------
 
 scriptver="v1.0.0-toolbox"
 script=syno_eunit_secure_erase
