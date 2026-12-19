@@ -13,7 +13,9 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.10-toolbox"
+scriptver="v1.1.11-toolbox"
+# v1.1.11-toolbox: remote copy runs detached with per-target logging and
+# connect/stall timeouts, so an unresponsive peer cannot hang the caller.
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
 # peer NAS's own Syno_Toolbox receive_backup endpoint (HTTPS + shared
 # secret), no DSM account/SSH key/File Station 2FA restriction needed.
@@ -98,6 +100,15 @@ Remote2_HTTPS_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backu
 # Only needed when config_backup_remote2_method="toolbox"
 Remote2_Toolbox_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backup_remote2_toolbox_port)"
 [[ -z $Remote2_Toolbox_Port ]] && Remote2_Toolbox_Port="5001"
+
+# Absolute path of this script (relaunched detached for the remote copy)
+SCRIPT_PATH="$PKG_ROOT/target/bin/modules/synology_config_backup.sh"
+
+if [[ $dsm -ge 7 ]]; then
+    nmblookup_cmd="/usr/local/bin/nmblookup"
+else
+    nmblookup_cmd="/usr/bin/nmblookup"
+fi
 
 majorversion=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
 minorversion=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION minorversion)
@@ -276,10 +287,29 @@ tb_backup_upload() {
 
     url="https://${ip}:${port}/webman/3rdparty/Syno_Toolbox/api.cgi?action=receive_backup&filename=$(tb_urlencode "$filename")"
 
-    response=$(curl -s -k --max-time 300 -X POST \
+    # --connect-timeout stops a dead peer holding us for the full max-time;
+    # --speed-limit/--speed-time abort a transfer that has stalled (less than
+    # 1 KB/s for 20 s) without capping a slow-but-moving one, so --max-time
+    # can stay generous.
+    local t0 rc
+    t0=$(date +%s)
+    # --limit-rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls when
+    # a body of roughly 256 KB or more arrives at full LAN speed (reproduced NAS
+    # to NAS as well as from the router), but handles the same file when sent at
+    # a capped rate. 500 KB/s moves a 1 MB config backup in about 2 seconds.
+    response=$(curl -s -k --connect-timeout 10 --max-time 300 \
+        --limit-rate "${TB_UPLOAD_RATE:-500k}" \
+        --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
         --data-binary "@${file_path}" \
         "$url")
+    rc=$?
+    UPLOAD_SECS=$(( $(date +%s) - t0 ))
+
+    if [[ $rc -ne 0 ]]; then
+        echo -e "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)"
+        return 1
+    fi
 
     success=$(echo "$response" | grep -o '"success":[a-z]*' | cut -d':' -f2)
 
@@ -294,12 +324,117 @@ tb_backup_upload() {
 
 
 #--------------------------------------------------------------------------
+# Copy the exported file to the remote NAS(es). Called in a detached copy of
+# this script ("remote_copy" mode below) - all output goes to toolbox.log.
+
+nmb_lookup() {
+    # nmblookup can hang for many seconds on an unreachable host
+    if command -v timeout >/dev/null 2>&1; then
+        if [[ $os_name == "SRM" ]]; then
+            timeout -t 5 "$nmblookup_cmd" -A "$1"
+        else
+            timeout 5 "$nmblookup_cmd" -A "$1"
+        fi
+    else
+        "$nmblookup_cmd" -A "$1"
+    fi
+}
+
+remote_copy_all() {
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] config_backup: remote copy START ${File_Name}"
+    if [[ $dsm -ge 7 ]]; then
+        nmblookup_cmd="/usr/local/bin/nmblookup"
+    else
+        nmblookup_cmd="/usr/bin/nmblookup"
+    fi
+
+    # Remote backup
+    if [[ $Remote_Backup == "yes" ]]; then
+        # Get remote NAS hostname
+        Remote_Host=$(nmb_lookup "$Remote_IP" | sed -n 2p | cut -d ' ' -f1)
+        Remote_Host="${Remote_Host:1}"
+
+        #if [[ $Remote_Host ]]; then
+        #    echo -e "\nCopying backup to ${Remote_Host}"
+        #else
+        #    echo -e "\nCopying backup to ${Remote_IP}"
+        #fi
+
+        if [[ $Remote_Method == "filestation" ]]; then
+            if fs_backup_upload "$Remote_IP" "$Remote_HTTPS_Port" "$Remote_FS_User" \
+                "$Remote_FS_Pass" "$Remote_DIR" "${Target_DIR}/${File_Name}" \
+                "${Remote_Host:-$Remote_IP}"; then
+                echo "Upload successful to ${Remote_Host:-$Remote_IP} via File Station API"
+            fi
+        elif [[ $Remote_Method == "toolbox" ]]; then
+            if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
+                "${Target_DIR}/${File_Name}" "$File_Name" "${Remote_Host:-$Remote_IP}"; then
+                echo "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${UPLOAD_SECS}s)"
+            fi
+        else
+            # Push backup to other device (safer for other device to pull backup from read only share)
+            sudo -u "${Local_User}" scp -P "${Remote_Port}" "${Target_DIR}/${File_Name}" "${Remote_User}@${Remote_IP}:'${Remote_DIR}/'"
+        fi
+    fi
+
+    # 2nd remote backup
+    if [[ $Remote2_Backup == "yes" ]]; then
+        if [[ $Remote2_IP != "$Remote_IP" ]]; then
+            # Get remote NAS hostname
+            Remote2_Host=$(nmb_lookup "$Remote2_IP" | sed -n 2p | cut -d ' ' -f1)
+            Remote2_Host="${Remote2_Host:1}"
+
+            #if [[ $Remote2_Host ]]; then
+            #    echo -e "\nCopying backup to ${Remote2_Host}"
+            #else
+            #    echo -e "\nCopying backup to ${Remote2_IP}"
+            #fi
+
+            if [[ $Remote2_Method == "filestation" ]]; then
+                if fs_backup_upload "$Remote2_IP" "$Remote2_HTTPS_Port" "$Remote2_FS_User" \
+                    "$Remote2_FS_Pass" "$Remote2_DIR" "${Target_DIR}/${File_Name}" \
+                    "${Remote2_Host:-$Remote2_IP}"; then
+                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via File Station API"
+                fi
+            elif [[ $Remote2_Method == "toolbox" ]]; then
+                if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
+                    "${Target_DIR}/${File_Name}" "$File_Name" "${Remote2_Host:-$Remote2_IP}"; then
+                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${UPLOAD_SECS}s)"
+                fi
+            else
+                # Push backup to other device (safer for other device to pull backup from read only share)
+                sudo -u "${Local2_User}" scp -P "${Remote2_Port}" "${Target_DIR}/${File_Name}" "${Remote2_User}@${Remote2_IP}:'${Remote2_DIR}/'"
+            fi
+        else
+            echo "Skipping 2nd remote backup as $Remote2_IP the same as Remote backup $Remote_IP"
+        fi
+    fi
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] config_backup: remote copy FINISH ${File_Name}"
+}
+
+#--------------------------------------------------------------------------
 # Check that script is running as root
 
 if [[ $( whoami ) != "root" ]]; then
 	echo -e "Error: This script must be run as sudo or root!"
 	# Abort script because it isn't being run by root
 	exit 255
+fi
+
+
+#--------------------------------------------------------------------------
+# remote_copy mode: launched (detached) by the export below - skips the export
+# and only copies the already-exported file to the remote NAS(es).
+
+if [[ $1 == "remote_copy" ]]; then
+    Target_DIR="$(dirname "$2")"
+    File_Name="$(basename "$2")"
+    if [[ ! -f "$2" ]]; then
+        echo "[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR] config_backup: remote copy: file not found: $2"
+        exit 255
+    fi
+    remote_copy_all
+    exit 0
 fi
 
 
@@ -342,73 +477,23 @@ fi
 
 #--------------------------------------------------------------------------
 # Copy backup to remote NAS
+#
+# Runs detached (see remote_copy_all above) so a slow or unreachable peer
+# can never hold up the caller - the Syno_Toolbox web request has only about
+# a minute before the browser reports "Request to api.cgi failed". Results
+# are written to toolbox.log.
 
-if [[ $dsm -ge 7 ]]; then
-    nmblookup_cmd="/usr/local/bin/nmblookup"
-else
-    nmblookup_cmd="/usr/bin/nmblookup"
-fi
-
-# Remote backup
-if [[ $Remote_Backup == "yes" ]]; then
-    # Get remote NAS hostname
-    Remote_Host=$("$nmblookup_cmd" -A "$Remote_IP" | sed -n 2p | cut -d ' ' -f1)
-    Remote_Host="${Remote_Host:1}"
-
-    #if [[ $Remote_Host ]]; then
-    #    echo -e "\nCopying backup to ${Remote_Host}"
-    #else
-    #    echo -e "\nCopying backup to ${Remote_IP}"
-    #fi
-
-    if [[ $Remote_Method == "filestation" ]]; then
-        if fs_backup_upload "$Remote_IP" "$Remote_HTTPS_Port" "$Remote_FS_User" \
-            "$Remote_FS_Pass" "$Remote_DIR" "${Target_DIR}/${File_Name}" \
-            "${Remote_Host:-$Remote_IP}"; then
-            echo "Upload successful to ${Remote_Host:-$Remote_IP} via File Station API"
-        fi
-    elif [[ $Remote_Method == "toolbox" ]]; then
-        if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
-            "${Target_DIR}/${File_Name}" "$File_Name" "${Remote_Host:-$Remote_IP}"; then
-            echo "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox"
-        fi
+if [[ $Remote_Backup == "yes" || $Remote2_Backup == "yes" ]]; then
+    : "${TOOLBOX_LOG:=${VAR_DIR}/toolbox.log}"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$BASH" "$SCRIPT_PATH" remote_copy "${Target_DIR}/${File_Name}" \
+            </dev/null >>"$TOOLBOX_LOG" 2>&1 &
     else
-        # Push backup to other device (safer for other device to pull backup from read only share)
-        sudo -u "${Local_User}" scp -P "${Remote_Port}" "${Target_DIR}/${File_Name}" "${Remote_User}@${Remote_IP}:'${Remote_DIR}/'"
+        "$BASH" "$SCRIPT_PATH" remote_copy "${Target_DIR}/${File_Name}" \
+            </dev/null >>"$TOOLBOX_LOG" 2>&1 &
     fi
-fi
-
-# 2nd remote backup
-if [[ $Remote2_Backup == "yes" ]]; then
-    if [[ $Remote2_IP != "$Remote_IP" ]]; then
-        # Get remote NAS hostname
-        Remote2_Host=$("$nmblookup_cmd" -A "$Remote2_IP" | sed -n 2p | cut -d ' ' -f1)
-        Remote2_Host="${Remote2_Host:1}"
-
-        #if [[ $Remote2_Host ]]; then
-        #    echo -e "\nCopying backup to ${Remote2_Host}"
-        #else
-        #    echo -e "\nCopying backup to ${Remote2_IP}"
-        #fi
-
-        if [[ $Remote2_Method == "filestation" ]]; then
-            if fs_backup_upload "$Remote2_IP" "$Remote2_HTTPS_Port" "$Remote2_FS_User" \
-                "$Remote2_FS_Pass" "$Remote2_DIR" "${Target_DIR}/${File_Name}" \
-                "${Remote2_Host:-$Remote2_IP}"; then
-                echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via File Station API"
-            fi
-        elif [[ $Remote2_Method == "toolbox" ]]; then
-            if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
-                "${Target_DIR}/${File_Name}" "$File_Name" "${Remote2_Host:-$Remote2_IP}"; then
-                echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox"
-            fi
-        else
-            # Push backup to other device (safer for other device to pull backup from read only share)
-            sudo -u "${Local2_User}" scp -P "${Remote2_Port}" "${Target_DIR}/${File_Name}" "${Remote2_User}@${Remote2_IP}:'${Remote2_DIR}/'"
-        fi
-    else
-        echo "Skipping 2nd remote backup as $Remote2_IP the same as Remote backup $Remote_IP"
-    fi
+    disown 2>/dev/null
+    echo "Copying backup to remote NAS in the background - see toolbox.log for the result"
 fi
 
 

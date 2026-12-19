@@ -13,6 +13,7 @@
 
 PKG_NAME="Syno_Toolbox"
 PKG_ROOT="/var/packages/${PKG_NAME}"
+SCRIPT_PATH="${PKG_ROOT}/target/bin/modules/synoboot_backup.sh"
 
 if [[ "$1" == "check" ]]; then
     check=yes
@@ -70,7 +71,7 @@ fi
 # front, same guard added to synology_config_backup.sh - avoids
 # repeating the nmblookup/duplicate-check once per file below.
 if [[ $Remote_Backup == "yes" ]]; then
-    Remote_Host=$("$nmblookup_cmd" -A "$Remote_IP" | sed -n 2p | cut -d ' ' -f1)
+    Remote_Host=$(timeout 5 "$nmblookup_cmd" -A "$Remote_IP" | sed -n 2p | cut -d ' ' -f1)
     Remote_Host="${Remote_Host:1}"
 fi
 Remote2_Skip=no
@@ -79,7 +80,7 @@ if [[ $Remote2_Backup == "yes" ]]; then
         Remote2_Skip=yes
         echo -e "Skipping 2nd remote backup as $Remote2_IP is the same as Remote backup $Remote_IP" |& tee -a "$TOOLBOX_LOG"
     else
-        Remote2_Host=$("$nmblookup_cmd" -A "$Remote2_IP" | sed -n 2p | cut -d ' ' -f1)
+        Remote2_Host=$(timeout 5 "$nmblookup_cmd" -A "$Remote2_IP" | sed -n 2p | cut -d ' ' -f1)
         Remote2_Host="${Remote2_Host:1}"
     fi
 fi
@@ -105,12 +106,16 @@ tb_urlencode() {
 }
 
 # Args: ip  https_port  secret  local_file_path  filename  label
-# (unchanged from synology_config_backup.sh - see that file's own
-# comments for the full protocol rationale)
+# Same function as synology_config_backup.sh, with transfer timeouts and a
+# capped send rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls
+# when a large body arrives at full LAN speed, so uploads were being cut
+# off after ~200 KB and the receiver kept the stub. --max-time is scaled to
+# the file size, --speed-limit/--speed-time abort a transfer that has stopped
+# moving, --connect-timeout stops a dead peer holding up the queue.
 tb_backup_upload() {
     local ip="$1" port="$2" secret="$3"
     local file_path="$4" filename="$5" label="$6"
-    local url response success message
+    local url response success message size maxtime t0 rc
 
     if ! command -v curl >/dev/null 2>&1; then
         echo -e "${Error}Error:${Off} curl not found - required for Syno_Toolbox backup transfer" |& tee -a "$TOOLBOX_LOG"
@@ -124,10 +129,22 @@ tb_backup_upload() {
 
     url="https://${ip}:${port}/webman/3rdparty/Syno_Toolbox/api.cgi?action=receive_backup&filename=$(tb_urlencode "$filename")"
 
-    response=$(curl -s -k --max-time 30 -X POST \
+    size=$(wc -c < "$file_path" | tr -d ' ')
+    maxtime=$(( size / 400000 + 60 ))
+    t0=$(date +%s)
+    response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
+        --limit-rate "${TB_UPLOAD_RATE:-500k}" \
+        --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
         --data-binary "@${file_path}" \
         "$url")
+    rc=$?
+    UPLOAD_SECS=$(( $(date +%s) - t0 ))
+
+    if [[ $rc -ne 0 ]]; then
+        echo -e "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)" |& tee -a "$TOOLBOX_LOG"
+        return 1
+    fi
 
     success=$(echo "$response" | grep -o '"success":[a-z]*' | cut -d':' -f2)
 
@@ -140,40 +157,61 @@ tb_backup_upload() {
     return 0
 }
 
-# Args: file_path  filename  label (for log messages, e.g. "synoboot1")
+# Queue a file for copying to the remote NAS(es). Nothing is sent until
+# run_push_queue, so the dd/cat image creation is never competing with uploads
+# and the files go one at a time (several large uploads at once to the same
+# peer make the stall worse).
+# Args: file_path  filename  label (for log messages)
+PUSH_QUEUE=()
 push_remote_copies() {
-    local file_path="$1" filename="$2" label="$3"
+    PUSH_QUEUE+=("$1|$2|$3")
+}
 
-    # Backgrounded and disowned: this script runs as a boot module,
-    # which gates the package's own "Starting..." -> running
-    # transition. tb_backup_upload's curl call can take up to
-    # --max-time to fail against a peer whose own package hasn't
-    # finished starting yet (or is stopped outright) - blocking here
-    # means Package Center sits on "Loading..." for however long that
-    # takes, times however many targets are unreachable. Backgrounding
-    # means this function (and the boot module) returns immediately
-    # regardless of how the transfer goes; the outcome still lands in
-    # toolbox.log, just asynchronously. disown so the job survives
-    # after this script's own process exits.
-    (
+# Hand the queue to a detached copy of this script ("push_queue" mode below).
+# Detached with setsid so it survives the caller finishing (boot module, web
+# request, scheduled task), and with stdout/stderr off the caller's pipe so
+# the caller is never left waiting for the transfers. Progress and errors go
+# to toolbox.log.
+run_push_queue() {
+    local qfile item
+    [[ ${#PUSH_QUEUE[@]} -gt 0 ]] || return 0
+    [[ $Remote_Backup == "yes" || $Remote2_Backup == "yes" ]] || return 0
+    qfile="$(mktemp "${VAR_DIR}/push_queue_XXXXXX.tmp")" || return 1
+    for item in "${PUSH_QUEUE[@]}"; do
+        echo "$item" >> "$qfile"
+    done
+    if command -v setsid >/dev/null 2>&1; then
+        setsid "$BASH" "$SCRIPT_PATH" push_queue "$qfile" </dev/null >/dev/null 2>&1 &
+    else
+        "$BASH" "$SCRIPT_PATH" push_queue "$qfile" </dev/null >/dev/null 2>&1 &
+    fi
+    disown 2>/dev/null
+}
+
+# push_queue mode: runs detached, one file at a time, to each target.
+if [[ $1 == "push_queue" && -f $2 ]]; then
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] synoboot_backup: remote copy START" >> "$TOOLBOX_LOG"
+    while IFS='|' read -r file_path filename label; do
+        [[ -f $file_path ]] || continue
         if [[ $Remote_Backup == "yes" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote_Host:-$Remote_IP}"; then
-                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label})" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
-
         if [[ $Remote2_Backup == "yes" && $Remote2_Skip == "no" ]]; then
             if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote2_Host:-$Remote2_IP}"; then
-                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label})" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
-    ) &
-    disown
-}
+    done < "$2"
+    rm -f "$2"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] synoboot_backup: remote copy FINISH" >> "$TOOLBOX_LOG"
+    exit 0
+fi
 
-scriptver="v1.0.4-toolbox"
+scriptver="v1.0.5-toolbox"
 script=Synoboot_backup
 #repo="007revad/Synoboot_backup"
 #scriptname=synoboot_backup
@@ -282,6 +320,31 @@ if [[ "$check" == "yes" ]]; then
     exit
 fi
 
+# An image whose size differs from the device it was read from is not a
+# usable backup - e.g. a copy that was cut short in transit. Rename it
+# (to .incomplete, reversible; delete by hand if you don't want them) so the
+# "already backed up" test below doesn't count it and a clean one is made.
+# Only this NAS's own images are judged (model + serial in the name), and
+# nothing is touched if the device size can't be read.
+fix_incomplete_images() {
+    local n expected f size
+    for n in synoboot synoboot1 synoboot2; do
+        [[ -r /sys/class/block/$n/size ]] || continue
+        expected=$(( $(cat "/sys/class/block/$n/size") * 512 ))
+        [[ $expected -gt 0 ]] || continue
+        for f in "${bakpath}/${model}_${serial}_"*"_${n}.img"; do
+            [[ -f $f ]] || continue
+            size=$(wc -c < "$f" | tr -d ' ')
+            if [[ $size -ne $expected ]]; then
+                echo -e "Incomplete backup ($size of $expected bytes), renamed: $(basename "$f").incomplete" |& tee -a "$TOOLBOX_LOG"
+                mv "$f" "${f}.incomplete"
+            fi
+        done
+    done
+}
+
+fix_incomplete_images
+
 # Set synoboot backup image name
 imgname="${model}_${serial}_${productversion}-${buildnumber}${smallfix}_synoboot"
 
@@ -321,6 +384,8 @@ else
 fi
 
 #echo -e "\nFinished\n"
+
+run_push_queue
 
 exit
 

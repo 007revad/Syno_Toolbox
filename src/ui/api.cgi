@@ -185,6 +185,17 @@ POST)
         TMP_FILE="$(mktemp "${VAR_DIR}/recv_XXXXXX.tmp")"
         head -c "$CONTENT_LENGTH" > "$TMP_FILE"
 
+        # If the sender's connection dropped part-way, head -c stops at EOF
+        # and we would otherwise store a truncated .dss that looks like a
+        # good backup. Refuse anything shorter than the declared length.
+        GOT_BYTES="$(wc -c < "$TMP_FILE" | tr -d ' ')"
+        if [[ "$GOT_BYTES" -ne "$CONTENT_LENGTH" ]]; then
+            rm -f "$TMP_FILE" 2>/dev/null
+            log "[ERROR] receive_backup ${FILENAME}: incomplete upload (${GOT_BYTES} of ${CONTENT_LENGTH} bytes)"
+            json_response false "Upload incomplete: received ${GOT_BYTES} of ${CONTENT_LENGTH} bytes" ""
+            exit 0
+        fi
+
         run_privileged_stdin "$SECRET" receive_backup "$FILENAME" "$TMP_FILE"
         rm -f "$TMP_FILE" 2>/dev/null  # belt-and-braces - receive_backup itself moves/removes it
 
