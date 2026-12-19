@@ -13,6 +13,8 @@
 
 set -u
 
+os_name=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/synoinfo.conf os_name)
+
 PKG_NAME="Syno_Toolbox"
 PKG_DEST="/var/packages/${PKG_NAME}/target"
 BIN_DIR="${PKG_DEST}/bin"
@@ -591,7 +593,11 @@ listshares)
 
     OUT="[]"
     for share in "${shares_array[@]:-}"; do
-        path="$(synoshare --getmap "$share" | grep '\[/volume[1-9]' | cut -d"[" -f2 | cut -d"]" -f1)"
+        if [[ $os_name == "SRM" ]]; then
+            path="$(synoshare --getmap "$share" | grep '\[/volumeUSB[1-9]' | cut -d"[" -f2 | cut -d"]" -f1)"
+        else
+            path="$(synoshare --getmap "$share" | grep '\[/volume[1-9]' | cut -d"[" -f2 | cut -d"]" -f1)"
+        fi
         [[ -z "$path" ]] && continue
         entry=$(jq -n --arg name "$share" --arg path "$path" '{name: $name, path: $path}')
         OUT=$(echo "$OUT" | jq --argjson e "$entry" '. + [$e]')
@@ -608,9 +614,16 @@ listfolder)
     # Only real volume paths, and reject any segment starting with "."
     # (blocks ".." traversal and hidden dirs) rather than trying to
     # resolve/canonicalize the path ourselves.
-    if [[ -z "$TARGET_PATH" || ! "$TARGET_PATH" =~ ^/volume[0-9]+(/[^./][^/]*)*$ ]]; then
-        echo '{"success":false,"message":"Invalid path"}'
-        exit 1
+    if [[ $os_name == "SRM" ]]; then
+        if [[ -z "$TARGET_PATH" || ! "$TARGET_PATH" =~ ^/volumeUSB[0-9]+(/[^./][^/]*)*$ ]]; then
+            echo '{"success":false,"message":"Invalid path"}'
+            exit 1
+        fi
+    else
+        if [[ -z "$TARGET_PATH" || ! "$TARGET_PATH" =~ ^/volume[0-9]+(/[^./][^/]*)*$ ]]; then
+            echo '{"success":false,"message":"Invalid path"}'
+            exit 1
+        fi
     fi
     if [[ ! -d "$TARGET_PATH" ]]; then
         echo '{"success":false,"message":"Not a directory"}'

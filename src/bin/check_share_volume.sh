@@ -63,6 +63,18 @@ fi
 backupshare=$(echo -n "$bakpath" | cut -d"/" -f3)
 subfolder="$(echo -n "$bakpath" | cut -d"/" -f4-)"
 
+# USB shares: The share name (usbshare1) is not the folder name on disk
+# (/volumeUSB1/usbshare) so synoshare can't look it up from the path.
+# There's no volume to follow, so just check the drive is still there.
+if [[ "$bakpath" =~ ^/volumeUSB[0-9]+(/|$) ]]; then
+    usbroot="/$(echo -n "$bakpath" | cut -d"/" -f2-3)"   # /volumeUSB1/usbshare
+    if [[ -d "$usbroot" ]]; then
+        exit 0
+    fi
+    echo "Error: USB folder $usbroot not found. $key left as $bakpath" |& tee -a "$TOOLBOX_LOG"
+    exit 1
+fi
+
 # Get volume $bakpath is currently located on
 buildnumber=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION buildnumber)
 if [[ $buildnumber -gt "64570" ]]; then
@@ -83,7 +95,7 @@ fi
 
 # The share is gone (renamed or deleted) or synoshare gave nothing usable:
 # leave the setting alone instead of writing a made up path
-if [[ ! "$volshare" =~ ^/volume[0-9]+(/.*)?$ ]]; then
+if [[ ! "$volshare" =~ ^/volume[0-9]+(/.*)?$ && ! "$volshare" =~ ^/volumeUSB[0-9]+(/.*)?$ ]]; then
     echo "Error: Shared folder $backupshare not found. $key left as $bakpath" |& tee -a "$TOOLBOX_LOG"
     exit 1
 fi

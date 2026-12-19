@@ -1,5 +1,6 @@
 v2.0.47
 - Added "Package Volumes" button to Packages tab to show the volume each package is installed on.
+- Added "SRM Configuration Backup" for Synology routers.
 - Bug for showing DSM/SRM available updates with an extra 0 on the build number if it was not an "Update #".
 - Bug fix for users in the administrators group with a backslash in their username.
 

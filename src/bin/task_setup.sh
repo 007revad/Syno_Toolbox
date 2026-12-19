@@ -79,6 +79,15 @@
 # longer knows which package's log file it should be writing to.
 #--------------------------------------------------------------------
 
+# SRM has SYNO.Core.TaskScheduler too (just no UI for it) and takes the same
+# code path as DSM 6 below, but only has Python 2.7 (as "python", no python3).
+# The three Python snippets below are written to run on both 2.7 and 3.
+if command -v python3 >/dev/null 2>&1; then
+    PYTHON=python3
+else
+    PYTHON=python
+fi
+
 # Same DSM-major-version detection api.cgi/synotoolbox_api.sh use.
 dsm=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION majorversion)
 if [[ $dsm -ge 7 ]]; then
@@ -127,7 +136,7 @@ find_task_id() {
     # existed - a longstanding bug, not something specific to DSM6.
     # Fixed by dropping stderr at capture time instead.
     raw=$(synowebapi $WEBAPI_FLAG --exec api=SYNO.Core.TaskScheduler method=list version=1 2>/dev/null)
-    id=$(echo "$raw" | TASK_NAME="$task_name" python3 -c "
+    id=$(echo "$raw" | TASK_NAME="$task_name" "$PYTHON" -c "
 import json, os, sys
 
 task_name = os.environ['TASK_NAME']
@@ -155,7 +164,7 @@ if match:
     [[ "$API_VER" -eq 4 ]] || return 0
 
     raw=$(synowebapi $WEBAPI_FLAG --exec api=SYNO.Core.TaskScheduler method=list version=3 2>/dev/null)
-    echo "$raw" | TASK_NAME="$task_name" python3 -c "
+    echo "$raw" | TASK_NAME="$task_name" "$PYTHON" -c "
 import json, os, sys
 
 task_name = os.environ['TASK_NAME']
@@ -455,7 +464,7 @@ set)
     # without error by the original verified create() call, but
     # whether DSM actually sends an email on failure was never
     # specifically tested - only that create() itself succeeded.
-    EXTRA=$(COMMAND="$COMMAND" NOTIFY_ENABLE="$NOTIFY_ENABLE" NOTIFY_IF_ERROR="$NOTIFY_IF_ERROR" NOTIFY_EMAIL="$NOTIFY_EMAIL" python3 -c "
+    EXTRA=$(COMMAND="$COMMAND" NOTIFY_ENABLE="$NOTIFY_ENABLE" NOTIFY_IF_ERROR="$NOTIFY_IF_ERROR" NOTIFY_EMAIL="$NOTIFY_EMAIL" "$PYTHON" -c "
 import json, os
 print(json.dumps({
     'script': os.environ['COMMAND'],
