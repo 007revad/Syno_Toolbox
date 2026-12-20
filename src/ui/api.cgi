@@ -162,6 +162,9 @@ POST)
         FILENAME="${PARAM[filename]}"
         FILENAME="${FILENAME//[[:cntrl:]]/}"   # Strip control characters
         SECRET="${HTTP_X_TOOLBOX_SECRET:-}"
+        # Optional SHA-256 of the file as the sender read it (older senders
+        # don't send one). Checked by receive_backup before the file is kept.
+        SENDER_SHA256="${HTTP_X_TOOLBOX_SHA256:-}"
 
         log "Request: ACTION=${ACTION} filename=${FILENAME}"
         echo "Content-Type: application/json; charset=utf-8"
@@ -175,6 +178,11 @@ POST)
             json_response false "Missing shared secret" ""
             exit 0
         fi
+        if [[ -n "$SENDER_SHA256" && ! "$SENDER_SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+            json_response false "Invalid checksum header" ""
+            exit 0
+        fi
+        SENDER_SHA256="${SENDER_SHA256,,}"
 
         CONTENT_LENGTH=${CONTENT_LENGTH:-0}
         if [[ "$CONTENT_LENGTH" -le 0 ]]; then
@@ -196,7 +204,9 @@ POST)
             exit 0
         fi
 
-        run_privileged_stdin "$SECRET" receive_backup "$FILENAME" "$TMP_FILE"
+        # Secret on the first stdin line, checksum (if any) on the second -
+        # neither ever appears on a command line.
+        run_privileged_stdin "${SECRET}"$'\n'"${SENDER_SHA256}" receive_backup "$FILENAME" "$TMP_FILE"
         rm -f "$TMP_FILE" 2>/dev/null  # belt-and-braces - receive_backup itself moves/removes it
 
         if [ "$RUN_RC" -ne 0 ]; then

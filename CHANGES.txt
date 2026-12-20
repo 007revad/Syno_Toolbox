@@ -4,14 +4,15 @@ v2.0.47
 - Changed "DSM/SRM Configuration Backup" so a receiving NAS verifies the size is correct before saving it.
 - Changed "Synoboot Backup" so a receiving NAS verifies the size is correct before saving it.
 - Changed "MTD Backup" so a receiving NAS verifies the size is correct before saving it.
-- Added automatic cleanup of old, undersize, Configuration, Synoboot and MTD backups during installation.
+- Added sha256 files for DSM/SRM Configuration, Synoboot and MTD backups so users can verify their backups haven't later become corrupted.
+- Added automatic cleanup of old, undersize, DSM/SRM Configuration, Synoboot and MTD backups during installation.
 - Reduced the "DSM/SRM Configuration Backup" timeouts.
 - Added a 5 seconds timeout to nmblookup calls.
 - Changed so installation restores schedules for Tools and CPU Usage that had a schedule set when Syno Toolbox was uninstalled.
 - Bug fix for copying DSM/SRM Configuration Backups larger than 192 KB to other Synology NAS failing after 192, 208 or 228 KB transferred.
 - Bug fix for copying Synoboot Backups to other Synology NAS failing after 192, 208 or 228 KB transferred.
 - Bug fix for copying MTD Backups larger than 192 KB to other Synology NAS failing after 192, 208 or 228 KB transferred.
-- Bug for showing DSM/SRM available updates with an extra 0 on the build number if it was not an "Update #".
+- Bug for showing DSM/SRM available updates with an extra 0 on the build number if it was not an "Update #" update.
 - Bug fix for users in the administrators group with a backslash in their username.
 
 v2.0.46

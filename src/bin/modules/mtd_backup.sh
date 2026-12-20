@@ -122,6 +122,45 @@ tb_urlencode() {
     printf '%s' "$encoded"
 }
 
+#--------------------------------------------------------------------------
+# SHA-256 of a file, printed as 64 lowercase hex characters (nothing is
+# printed if it can't be worked out). Uses sha256sum where there is one (DSM)
+# and otherwise the python that ships on SRM, which has neither sha256sum nor
+# md5sum. Both give identical output (checked on SRM 1.3 against the SHA-256
+# test vector for "abc").
+#--------------------------------------------------------------------------
+tb_sha256() {
+    local f="$1" out="" py
+    if command -v sha256sum >/dev/null 2>&1; then
+        out="$(sha256sum "$f" 2>/dev/null)"
+        out="${out%% *}"
+    else
+        py="$(command -v python3 || command -v python)"
+        if [[ -n $py ]]; then
+            out="$("$py" -c 'import hashlib,sys
+h=hashlib.sha256()
+f=open(sys.argv[1],"rb")
+b=f.read(1048576)
+while b:
+    h.update(b)
+    b=f.read(1048576)
+print(h.hexdigest())' "$f" 2>/dev/null)"
+        fi
+    fi
+    [[ $out =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$out"
+}
+
+# Write "<file>.sha256" next to a backup, in sha256sum's own format
+# ("<hash>  <filename>") so `sha256sum -c`, `shasum -a 256 -c` and Windows
+# tools such as OpenHashTab can verify it. Does nothing if no hash is available.
+tb_write_sha256() {
+    local f="$1" hash
+    hash="$(tb_sha256 "$f")"
+    [[ -n $hash ]] || return 0
+    printf '%s  %s\n' "$hash" "${f##*/}" > "${f}.sha256"
+    chown admin:administrators "${f}.sha256" 2>/dev/null
+}
+
 # Args: ip  https_port  secret  local_file_path  filename  label
 # Same function as synology_config_backup.sh, with transfer timeouts and a
 # capped send rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls
@@ -148,11 +187,17 @@ tb_backup_upload() {
 
     size=$(wc -c < "$file_path" | tr -d ' ')
     maxtime=$(( size / 400000 + 60 ))
+    # Send the file's SHA-256 so the receiver can check what it got before it
+    # keeps it. An older receiver ignores the header (no check, still stored).
+    local sha hdr=()
+    sha="$(tb_sha256 "$file_path")"
+    [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
     t0=$(date +%s)
     response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
         --limit-rate "${TB_UPLOAD_RATE:-500k}" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
+        ${hdr[@]+"${hdr[@]}"} \
         --data-binary "@${file_path}" \
         "$url")
     rc=$?
@@ -171,6 +216,15 @@ tb_backup_upload() {
         return 1
     fi
 
+    # What the log should say about the checksum
+    if [[ -z $sha ]]; then
+        UPLOAD_VERIFIED=", no sha256 sent (no sha256 tool here)"
+    elif [[ $response == *"verified"* ]]; then
+        UPLOAD_VERIFIED=", sha256 verified"
+    else
+        UPLOAD_VERIFIED=", NOT verified by receiver (older Syno_Toolbox?)"
+    fi
+
     return 0
 }
 
@@ -181,6 +235,9 @@ tb_backup_upload() {
 # Args: file_path  filename  label (for log messages)
 PUSH_QUEUE=()
 push_remote_copies() {
+    # Called once for each image just created: write its .sha256 file next to
+    # it, then queue it for the remote NAS(es).
+    tb_write_sha256 "$1"
     PUSH_QUEUE+=("$1|$2|$3")
 }
 
@@ -213,13 +270,13 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
         if [[ $Remote_Backup == "yes" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote_Host:-$Remote_IP}"; then
-                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
         if [[ $Remote2_Backup == "yes" && $Remote2_Skip == "no" ]]; then
             if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote2_Host:-$Remote2_IP}"; then
-                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
     done < "$2"
@@ -228,7 +285,7 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.1-toolbox"
+scriptver="v1.0.3-toolbox"
 script=mtd_backup
 
 # Shell Colors
@@ -336,33 +393,16 @@ if [[ "$check" == "yes" ]]; then
     exit
 fi
 
-# An image whose size differs from the flash it was read from (partition size
-# from /proc/mtd; the full-chip image is the sum) is not a usable backup, e.g.
-# a copy cut short in transit. Rename it to .incomplete (reversible) so the
-# "already backed up" test doesn't count it and a clean one is made.
-# Args: image_path  expected_bytes
-rename_if_incomplete() {
-    local f="$1" expected="$2" size
-    [[ -f $f && $expected -gt 0 ]] || return 0
-    size=$(wc -c < "$f" | tr -d ' ')
-    if [[ $size -ne $expected ]]; then
-        echo -e "Incomplete backup ($size of $expected bytes), renamed: $(basename "$f").incomplete" |& tee -a "$TOOLBOX_LOG"
-        mv "$f" "${f}.incomplete"
-    fi
-}
-
 # concat_parts collects the mtdblockN device paths in /proc/mtd order,
 # so we can optionally cat them together into one full-chip image after
 # the per-partition loop.
 concat_parts=()
-concat_total=0
 
 # Parse /proc/mtd, skipping the header line. Each line looks like:
 #   mtd0: 00100000 00001000 "RedBoot"
 while IFS= read -r line; do
     [[ "$line" =~ ^mtd([0-9]+):\ +([0-9a-fA-F]+)\ +([0-9a-fA-F]+)\ +\"(.*)\"$ ]] || continue
     idx="${BASH_REMATCH[1]}"
-    part_size=$(( 16#${BASH_REMATCH[2]} ))   # /proc/mtd size column (hex bytes)
     label="${BASH_REMATCH[4]}"
     dev="/dev/mtdblock${idx}"
 
@@ -375,11 +415,8 @@ while IFS= read -r line; do
     fi
 
     concat_parts+=("$dev")
-    concat_total=$(( concat_total + part_size ))
 
     imgname="${baseprefix}_mtd${idx}_${safe_label}"
-
-    rename_if_incomplete "${bakpath}/${imgname}.img" "$part_size"
 
     if [[ ! -f "${bakpath}/${imgname}.img" ]]; then
         echo -e "Backing up ${Cyan}${imgname}.img${Off} (mtd${idx} \"${label}\")" |& tee -a "$TOOLBOX_LOG"
@@ -400,7 +437,6 @@ done < /proc/mtd
 fullimgname="${baseprefix}_mtd_full"
 
 if [[ ${#concat_parts[@]} -gt 0 ]]; then
-    rename_if_incomplete "${bakpath}/${fullimgname}.img" "$concat_total"
     if [[ ! -f "${bakpath}/${fullimgname}.img" ]]; then
         echo -e "Backing up ${Cyan}${fullimgname}.img${Off} (full chip, ${#concat_parts[@]} partitions concatenated)" |& tee -a "$TOOLBOX_LOG"
         cat "${concat_parts[@]}" >> "${bakpath:?}/${fullimgname:?}".img

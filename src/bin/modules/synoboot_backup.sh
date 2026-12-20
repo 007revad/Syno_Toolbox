@@ -105,6 +105,45 @@ tb_urlencode() {
     printf '%s' "$encoded"
 }
 
+#--------------------------------------------------------------------------
+# SHA-256 of a file, printed as 64 lowercase hex characters (nothing is
+# printed if it can't be worked out). Uses sha256sum where there is one (DSM)
+# and otherwise the python that ships on SRM, which has neither sha256sum nor
+# md5sum. Both give identical output (checked on SRM 1.3 against the SHA-256
+# test vector for "abc").
+#--------------------------------------------------------------------------
+tb_sha256() {
+    local f="$1" out="" py
+    if command -v sha256sum >/dev/null 2>&1; then
+        out="$(sha256sum "$f" 2>/dev/null)"
+        out="${out%% *}"
+    else
+        py="$(command -v python3 || command -v python)"
+        if [[ -n $py ]]; then
+            out="$("$py" -c 'import hashlib,sys
+h=hashlib.sha256()
+f=open(sys.argv[1],"rb")
+b=f.read(1048576)
+while b:
+    h.update(b)
+    b=f.read(1048576)
+print(h.hexdigest())' "$f" 2>/dev/null)"
+        fi
+    fi
+    [[ $out =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$out"
+}
+
+# Write "<file>.sha256" next to a backup, in sha256sum's own format
+# ("<hash>  <filename>") so `sha256sum -c`, `shasum -a 256 -c` and Windows
+# tools such as OpenHashTab can verify it. Does nothing if no hash is available.
+tb_write_sha256() {
+    local f="$1" hash
+    hash="$(tb_sha256 "$f")"
+    [[ -n $hash ]] || return 0
+    printf '%s  %s\n' "$hash" "${f##*/}" > "${f}.sha256"
+    chown admin:administrators "${f}.sha256" 2>/dev/null
+}
+
 # Args: ip  https_port  secret  local_file_path  filename  label
 # Same function as synology_config_backup.sh, with transfer timeouts and a
 # capped send rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls
@@ -131,11 +170,17 @@ tb_backup_upload() {
 
     size=$(wc -c < "$file_path" | tr -d ' ')
     maxtime=$(( size / 400000 + 60 ))
+    # Send the file's SHA-256 so the receiver can check what it got before it
+    # keeps it. An older receiver ignores the header (no check, still stored).
+    local sha hdr=()
+    sha="$(tb_sha256 "$file_path")"
+    [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
     t0=$(date +%s)
     response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
         --limit-rate "${TB_UPLOAD_RATE:-500k}" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
+        ${hdr[@]+"${hdr[@]}"} \
         --data-binary "@${file_path}" \
         "$url")
     rc=$?
@@ -154,6 +199,15 @@ tb_backup_upload() {
         return 1
     fi
 
+    # What the log should say about the checksum
+    if [[ -z $sha ]]; then
+        UPLOAD_VERIFIED=", no sha256 sent (no sha256 tool here)"
+    elif [[ $response == *"verified"* ]]; then
+        UPLOAD_VERIFIED=", sha256 verified"
+    else
+        UPLOAD_VERIFIED=", NOT verified by receiver (older Syno_Toolbox?)"
+    fi
+
     return 0
 }
 
@@ -164,6 +218,9 @@ tb_backup_upload() {
 # Args: file_path  filename  label (for log messages)
 PUSH_QUEUE=()
 push_remote_copies() {
+    # Called once for each image just created: write its .sha256 file next to
+    # it, then queue it for the remote NAS(es).
+    tb_write_sha256 "$1"
     PUSH_QUEUE+=("$1|$2|$3")
 }
 
@@ -196,13 +253,13 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
         if [[ $Remote_Backup == "yes" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote_Host:-$Remote_IP}"; then
-                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
         if [[ $Remote2_Backup == "yes" && $Remote2_Skip == "no" ]]; then
             if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote2_Host:-$Remote2_IP}"; then
-                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s)" |& tee -a "$TOOLBOX_LOG"
+                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
             fi
         fi
     done < "$2"
@@ -211,7 +268,7 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.5-toolbox"
+scriptver="v1.0.8-toolbox"
 script=Synoboot_backup
 #repo="007revad/Synoboot_backup"
 #scriptname=synoboot_backup
@@ -319,31 +376,6 @@ if [[ "$check" == "yes" ]]; then
     done
     exit
 fi
-
-# An image whose size differs from the device it was read from is not a
-# usable backup - e.g. a copy that was cut short in transit. Rename it
-# (to .incomplete, reversible; delete by hand if you don't want them) so the
-# "already backed up" test below doesn't count it and a clean one is made.
-# Only this NAS's own images are judged (model + serial in the name), and
-# nothing is touched if the device size can't be read.
-fix_incomplete_images() {
-    local n expected f size
-    for n in synoboot synoboot1 synoboot2; do
-        [[ -r /sys/class/block/$n/size ]] || continue
-        expected=$(( $(cat "/sys/class/block/$n/size") * 512 ))
-        [[ $expected -gt 0 ]] || continue
-        for f in "${bakpath}/${model}_${serial}_"*"_${n}.img"; do
-            [[ -f $f ]] || continue
-            size=$(wc -c < "$f" | tr -d ' ')
-            if [[ $size -ne $expected ]]; then
-                echo -e "Incomplete backup ($size of $expected bytes), renamed: $(basename "$f").incomplete" |& tee -a "$TOOLBOX_LOG"
-                mv "$f" "${f}.incomplete"
-            fi
-        done
-    done
-}
-
-fix_incomplete_images
 
 # Set synoboot backup image name
 imgname="${model}_${serial}_${productversion}-${buildnumber}${smallfix}_synoboot"

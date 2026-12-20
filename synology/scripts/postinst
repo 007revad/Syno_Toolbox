@@ -231,6 +231,10 @@ if [ "$dsm" -ge 7 ]; then
         # No-op unless preuninst left "<module id>_schedule.state" files.
         result="$("$HELPER" run restore_schedule_state 2>&1)"
         log_message "postinst: restore_schedule_state via helper: ${result}"
+        # One-time clean-up of truncated synoboot backups. No-op once
+        # incomplete_backup_cleanup_done=yes is in toolbox.conf.
+        result="$("$HELPER" run cleanup_incomplete_backups 2>&1)"
+        log_message "postinst: cleanup_incomplete_backups via helper: ${result}"
     else
         log_message "Helper not yet setuid-root - self-heal and schedule restore deferred to first UI open"
     fi
@@ -240,6 +244,8 @@ else
     if [ -x "$API" ]; then
         result="$("$API" run restore_schedule_state 2>&1)"
         log_message "postinst: restore_schedule_state directly (DSM6/SRM): ${result}"
+        result="$("$API" run cleanup_incomplete_backups 2>&1)"
+        log_message "postinst: cleanup_incomplete_backups directly (DSM6/SRM): ${result}"
     else
         log_message "postinst: synotoolbox_api.sh missing - schedule state not restored"
     fi

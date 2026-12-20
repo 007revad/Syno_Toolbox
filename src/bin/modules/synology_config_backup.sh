@@ -13,7 +13,7 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.11-toolbox"
+scriptver="v1.1.12-toolbox"
 # v1.1.11-toolbox: remote copy runs detached with per-target logging and
 # connect/stall timeouts, so an unresponsive peer cannot hang the caller.
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
@@ -143,6 +143,7 @@ if [[ $1 == "check" ]]; then
     #latest_backup="$(ls "$Target_DIR" | grep -i "$host" | tail -1 2>/dev/null)"
     for f in "$Target_DIR"/*; do
         base=$(basename "$f")  # SRM's busybox basename prints -- if "basename -- $f" is used
+        [[ $base == *.sha256 ]] && continue  # checksum file, not a backup
         if [[ ${base,,} == *"${host,,}"* ]]; then
             latest_backup="$base"
         fi
@@ -254,6 +255,45 @@ tb_urlencode() {
 }
 
 #--------------------------------------------------------------------------
+# SHA-256 of a file, printed as 64 lowercase hex characters (nothing is
+# printed if it can't be worked out). Uses sha256sum where there is one (DSM)
+# and otherwise the python that ships on SRM, which has neither sha256sum nor
+# md5sum. Both give identical output (checked on SRM 1.3 against the SHA-256
+# test vector for "abc").
+#--------------------------------------------------------------------------
+tb_sha256() {
+    local f="$1" out="" py
+    if command -v sha256sum >/dev/null 2>&1; then
+        out="$(sha256sum "$f" 2>/dev/null)"
+        out="${out%% *}"
+    else
+        py="$(command -v python3 || command -v python)"
+        if [[ -n $py ]]; then
+            out="$("$py" -c 'import hashlib,sys
+h=hashlib.sha256()
+f=open(sys.argv[1],"rb")
+b=f.read(1048576)
+while b:
+    h.update(b)
+    b=f.read(1048576)
+print(h.hexdigest())' "$f" 2>/dev/null)"
+        fi
+    fi
+    [[ $out =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$out"
+}
+
+# Write "<file>.sha256" next to a backup, in sha256sum's own format
+# ("<hash>  <filename>") so `sha256sum -c`, `shasum -a 256 -c` and Windows
+# tools such as OpenHashTab can verify it. Does nothing if no hash is available.
+tb_write_sha256() {
+    local f="$1" hash
+    hash="$(tb_sha256 "$f")"
+    [[ -n $hash ]] || return 0
+    printf '%s  %s\n' "$hash" "${f##*/}" > "${f}.sha256"
+    chown admin:administrators "${f}.sha256" 2>/dev/null
+}
+
+#--------------------------------------------------------------------------
 # Upload a file to a peer NAS running Syno_Toolbox, via that package's own
 # receive_backup endpoint (api.cgi) - a plain HTTPS POST of the raw file
 # bytes, authenticated by a shared secret (set once in Syno_Toolbox's
@@ -292,6 +332,11 @@ tb_backup_upload() {
     # 1 KB/s for 20 s) without capping a slow-but-moving one, so --max-time
     # can stay generous.
     local t0 rc
+    # Send the file's SHA-256 so the receiver can check what it got before it
+    # keeps it. An older receiver ignores the header (no check, still stored).
+    local sha hdr=()
+    sha="$(tb_sha256 "$file_path")"
+    [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
     t0=$(date +%s)
     # --limit-rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls when
     # a body of roughly 256 KB or more arrives at full LAN speed (reproduced NAS
@@ -301,6 +346,7 @@ tb_backup_upload() {
         --limit-rate "${TB_UPLOAD_RATE:-500k}" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
+        ${hdr[@]+"${hdr[@]}"} \
         --data-binary "@${file_path}" \
         "$url")
     rc=$?
@@ -317,6 +363,15 @@ tb_backup_upload() {
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
         echo -e "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
         return 1
+    fi
+
+    # What the log should say about the checksum
+    if [[ -z $sha ]]; then
+        UPLOAD_VERIFIED=", no sha256 sent (no sha256 tool here)"
+    elif [[ $response == *"verified"* ]]; then
+        UPLOAD_VERIFIED=", sha256 verified"
+    else
+        UPLOAD_VERIFIED=", NOT verified by receiver (older Syno_Toolbox?)"
     fi
 
     return 0
@@ -369,7 +424,7 @@ remote_copy_all() {
         elif [[ $Remote_Method == "toolbox" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "${Target_DIR}/${File_Name}" "$File_Name" "${Remote_Host:-$Remote_IP}"; then
-                echo "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${UPLOAD_SECS}s)"
+                echo "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
             fi
         else
             # Push backup to other device (safer for other device to pull backup from read only share)
@@ -399,7 +454,7 @@ remote_copy_all() {
             elif [[ $Remote2_Method == "toolbox" ]]; then
                 if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                     "${Target_DIR}/${File_Name}" "$File_Name" "${Remote2_Host:-$Remote2_IP}"; then
-                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${UPLOAD_SECS}s)"
+                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
                 fi
             else
                 # Push backup to other device (safer for other device to pull backup from read only share)
@@ -472,6 +527,8 @@ else
 	#echo "Exported Synology configuration on $( hostname )"
 	#echo "Export successful on $( hostname )"
 	echo "Backup successful on $( hostname ): $File_Name"
+	# Checksum file next to the backup (<name>.dss.sha256)
+	tb_write_sha256 "${Target_DIR}/${File_Name}"
 fi
 
 

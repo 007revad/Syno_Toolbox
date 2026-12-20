@@ -443,6 +443,62 @@ restore_schedule_state() {
     done
 }
 
+# ---------------------------------------------------------------------
+# SHA-256 of a file, printed as 64 lowercase hex characters (nothing is
+# printed if it can't be worked out). Uses sha256sum where there is one (DSM)
+# and otherwise the python that ships on SRM, which has neither sha256sum nor
+# md5sum. Both give identical output (checked on SRM 1.3 against the SHA-256
+# test vector for "abc").
+#--------------------------------------------------------------------------
+tb_sha256() {
+    local f="$1" out="" py
+    if command -v sha256sum >/dev/null 2>&1; then
+        out="$(sha256sum "$f" 2>/dev/null)"
+        out="${out%% *}"
+    else
+        py="$(command -v python3 || command -v python)"
+        if [[ -n $py ]]; then
+            out="$("$py" -c 'import hashlib,sys
+h=hashlib.sha256()
+f=open(sys.argv[1],"rb")
+b=f.read(1048576)
+while b:
+    h.update(b)
+    b=f.read(1048576)
+print(h.hexdigest())' "$f" 2>/dev/null)"
+        fi
+    fi
+    [[ $out =~ ^[0-9a-f]{64}$ ]] && printf '%s' "$out"
+}
+
+# Write "<file>.sha256" next to a backup, in sha256sum's own format
+# ("<hash>  <filename>") so `sha256sum -c`, `shasum -a 256 -c` and Windows
+# tools such as OpenHashTab can verify it. Does nothing if no hash is available.
+tb_write_sha256() {
+    local f="$1" hash
+    hash="$(tb_sha256 "$f")"
+    [[ -n $hash ]] || return 0
+    printf '%s  %s\n' "$hash" "${f##*/}" > "${f}.sha256"
+    chown admin:administrators "${f}.sha256" 2>/dev/null
+}
+
+# ---------------------------------------------------------------------
+# One-time clean-up of truncated synoboot backups (see
+# cleanup_incomplete_backups.sh). Not part of the backup scripts on purpose:
+# it must run once, not on every start/refresh/enable, so a future bug that
+# creates small backups is not hidden. The script sets
+# incomplete_backup_cleanup_done=yes in toolbox.conf when it finishes, so
+# this is a cheap no-op afterwards. Called by postinst (run
+# cleanup_incomplete_backups) and, as a fallback, by getstate (postinst's
+# helper may not be setuid yet on a first install) - same arrangement as
+# restore_schedule_state above.
+run_cleanup_incomplete_backups() {
+    local s="${BIN_DIR}/cleanup_incomplete_backups.sh"
+    [[ "$(tb_get "incomplete_backup_cleanup_done" "")" == "yes" ]] && return 0
+    [[ -x "$s" ]] || return 0
+    "$s" >> "$TOOLBOX_LOG" 2>&1
+}
+
 case "$ACTION" in
 
 selfheal)
@@ -475,6 +531,7 @@ getstate)
     # Fallback for postinst's restore_schedule_state (the helper may not
     # have been setuid yet when postinst ran). No-op without a marker file.
     restore_schedule_state
+    run_cleanup_incomplete_backups
 
     # Dump manifest + current conf values merged, for main.js to render.
     # current_fields is generic: every "<module_id>_<field>" key found in
@@ -812,6 +869,8 @@ receive_backup)
     FILENAME="${1:-}"
     TMP_FILE="${2:-}"
     read -r PRESENTED_SECRET
+    # Second stdin line: sender's SHA-256 of the file (empty from older senders)
+    read -r PRESENTED_SHA256 || true
 
     cleanup_tmp() { [[ -n "$TMP_FILE" ]] && rm -f "$TMP_FILE" 2>/dev/null; }
 
@@ -876,6 +935,24 @@ receive_backup)
         exit 1
     fi
 
+    # Check what arrived against the sender's SHA-256 before keeping it.
+    # No hash from the sender (older version) or none computable here: the
+    # file is kept, as before, and the reply says it was not verified.
+    VERIFY_MSG="Backup received (not verified)"
+    if [[ -n "$PRESENTED_SHA256" ]]; then
+        ACTUAL_SHA256="$(tb_sha256 "$TMP_FILE")"
+        if [[ -z "$ACTUAL_SHA256" ]]; then
+            VERIFY_MSG="Backup received (not verified: no sha256 tool on this NAS)"
+        elif [[ "$ACTUAL_SHA256" != "$PRESENTED_SHA256" ]]; then
+            echo "Syno_Toolbox: receive_backup ${FILENAME}: checksum mismatch (sender ${PRESENTED_SHA256}, received ${ACTUAL_SHA256})" >> "$TOOLBOX_LOG"
+            echo '{"success":false,"message":"Checksum mismatch - the file was damaged in transit, not stored"}'
+            cleanup_tmp
+            exit 1
+        else
+            VERIFY_MSG="Backup received and verified (sha256)"
+        fi
+    fi
+
     if ! mv "$TMP_FILE" "$DEST"; then
         echo '{"success":false,"message":"Failed to move upload into place"}'
         cleanup_tmp
@@ -883,7 +960,13 @@ receive_backup)
     fi
     chown admin:administrators "$DEST" 2>/dev/null
 
-    echo '{"success":true,"message":"Backup received"}'
+    # Keep a checksum file next to the backup, but only a verified one
+    if [[ "$VERIFY_MSG" == *"verified (sha256)" ]]; then
+        printf '%s  %s\n' "$PRESENTED_SHA256" "$FILENAME" > "${DEST}.sha256"
+        chown admin:administrators "${DEST}.sha256" 2>/dev/null
+    fi
+
+    printf '{"success":true,"message":"%s"}\n' "$VERIFY_MSG"
     ;;
 
 run)
@@ -948,6 +1031,15 @@ run)
         # helper's one_arg whitelist - see synotoolbox-helper.c.
         restore_schedule_state
         printf '{"success":true,"result":"restored %d"}\n' "$SCHEDULE_STATE_RESTORED"
+        exit 0
+    fi
+
+    if [[ "$MODULE_ID" == "cleanup_incomplete_backups" ]]; then
+        # Not a real module id - called by postinst (via the setuid helper
+        # on DSM7, directly on DSM6/SRM). One arg only to stay inside the
+        # helper's one_arg whitelist - see synotoolbox-helper.c.
+        run_cleanup_incomplete_backups
+        printf '{"success":true,"result":"done"}\n'
         exit 0
     fi
 
