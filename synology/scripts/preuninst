@@ -68,6 +68,12 @@ fi
 # package.
 # DSM 6: preuninst already runs as root, so call the api script directly.
 #
+# remove_all_schedules also leaves a "<module id>_schedule.state" file in
+# VAR_DIR for each module with a "schedule" in modules.json that is
+# enabled, so postinst can re-enable them (and re-create their tasks) if
+# Syno_Toolbox is installed again. That has to happen there too, for the
+# same reason: only root can read toolbox.conf.
+#
 # Either way, a failure here must never block the uninstall itself - an
 # orphaned task is a much smaller problem than a package the user can
 # no longer remove.

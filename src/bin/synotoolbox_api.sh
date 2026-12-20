@@ -350,6 +350,99 @@ sync_scheduled_task() {
     fi
 }
 
+# ---------------------------------------------------------------------
+# Schedule state across uninstall/reinstall.
+#
+# Uninstalling deletes the Task Scheduler entries (preuninst ->
+# remove_all_schedules), but DSM/SRM keep VAR_DIR, so toolbox.conf still
+# has every other setting. These modules' schedules would otherwise be
+# lost: getstate sees "<id>_enabled=yes" with no Task Scheduler entry and
+# reconciles it back to "no".
+#
+# remove_all_schedules calls save_schedule_state first, which leaves an
+# empty marker file "<id>_schedule.state" in VAR_DIR for each of these
+# modules that is enabled. postinst (run restore_schedule_state) and, as
+# a fallback, getstate (postinst's helper may not be setuid yet on a
+# first install) call restore_schedule_state, which sets the module back
+# to enabled, re-creates its Task Scheduler entry from the settings still
+# in toolbox.conf, and deletes the marker.
+#
+# Both run as root (preuninst/postinst can't read the root-owned 600
+# toolbox.conf on DSM 7, so they go through the setuid helper). Which
+# modules are covered comes from the manifest: every module with a
+# "schedule" object. The marker's content is never read, so a planted
+# file can only re-enable a module that already has a schedule.
+scheduled_module_ids() {
+    jq -r '.modules[] | select(.schedule != null) | .id' "$MANIFEST"
+}
+SCHEDULE_STATE_SAVED=0
+SCHEDULE_STATE_RESTORED=0
+
+schedule_state_file() {
+    echo "${VAR_DIR}/${1}_schedule.state"
+}
+
+save_schedule_state() {
+    local id sf
+    SCHEDULE_STATE_SAVED=0
+    for id in $(scheduled_module_ids); do
+        sf="$(schedule_state_file "$id")"
+        if tb_is_enabled "$id"; then
+            if ( : > "$sf" ) 2>/dev/null; then
+                chmod 600 "$sf" 2>/dev/null
+                SCHEDULE_STATE_SAVED=$((SCHEDULE_STATE_SAVED + 1))
+                echo "Syno_Toolbox: schedule state saved for ${id}" >> "$TOOLBOX_LOG"
+            else
+                echo "Syno_Toolbox: could not write ${sf}" >> "$TOOLBOX_LOG"
+            fi
+        else
+            # Not enabled now - don't let an older marker re-enable it
+            rm -f -- "$sf"
+        fi
+    done
+}
+
+restore_schedule_state() {
+    local id sf claimed idx
+    SCHEDULE_STATE_RESTORED=0
+    # sync_scheduled_task appends to $RESULTS when a module has no
+    # check_args (cpu_usage), and set -u would abort if it were unset
+    RESULTS="{}"
+    for id in $(scheduled_module_ids); do
+        sf="$(schedule_state_file "$id")"
+        [[ -f "$sf" && ! -L "$sf" ]] || continue
+        # Claim the marker atomically so two overlapping calls
+        # (postinst + first getstate) can't both restore the same module
+        claimed="${sf}.restoring"
+        mv -f -- "$sf" "$claimed" 2>/dev/null || continue
+
+        idx="$(find_module_index "$id")" || {
+            echo "Syno_Toolbox: schedule state for ${id}: module not in this version's manifest - skipped" >> "$TOOLBOX_LOG"
+            rm -f -- "$claimed"
+            continue
+        }
+        if module_disabled "$idx" || module_unsupported "$idx"; then
+            echo "Syno_Toolbox: schedule state for ${id}: module disabled or unsupported on this NAS - skipped" >> "$TOOLBOX_LOG"
+            rm -f -- "$claimed"
+            continue
+        fi
+
+        tb_set "${id}_enabled" "yes"
+        # Re-create the Task Scheduler entry. If that fails,
+        # sync_scheduled_task sets "<id>_enabled" back to "no" itself.
+        if [[ -n "$(schedule_type "$idx")" ]]; then
+            sync_scheduled_task "$id"
+        fi
+        if tb_is_enabled "$id"; then
+            SCHEDULE_STATE_RESTORED=$((SCHEDULE_STATE_RESTORED + 1))
+            echo "Syno_Toolbox: schedule state restored for ${id}" >> "$TOOLBOX_LOG"
+        else
+            echo "Syno_Toolbox: schedule state for ${id}: could not re-create its schedule - left disabled" >> "$TOOLBOX_LOG"
+        fi
+        rm -f -- "$claimed"
+    done
+}
+
 case "$ACTION" in
 
 selfheal)
@@ -379,6 +472,10 @@ runboot)
     ;;
 
 getstate)
+    # Fallback for postinst's restore_schedule_state (the helper may not
+    # have been setuid yet when postinst ran). No-op without a marker file.
+    restore_schedule_state
+
     # Dump manifest + current conf values merged, for main.js to render.
     # current_fields is generic: every "<module_id>_<field>" key found in
     # toolbox.conf, with the id prefix stripped - so adding a new field to
@@ -807,6 +904,11 @@ run)
         #
         # Best-effort: one failed removal never stops the rest, and
         # this always exits 0 so it can never block the uninstall.
+        #
+        # Before anything is removed, note which modules with a
+        # "schedule" in the manifest are enabled, so postinst can switch
+        # them back on if Syno_Toolbox is installed again.
+        save_schedule_state
         removed=0
         failed=0
         sched_list="$(schedules_set_get)"
@@ -836,7 +938,16 @@ run)
                 fi
             done
         fi
-        printf '{"success":true,"result":"removed %d, failed %d"}\n' "$removed" "$failed"
+        printf '{"success":true,"result":"removed %d, failed %d, state saved %d"}\n' "$removed" "$failed" "$SCHEDULE_STATE_SAVED"
+        exit 0
+    fi
+
+    if [[ "$MODULE_ID" == "restore_schedule_state" ]]; then
+        # Not a real module id - called by postinst (via the setuid helper
+        # on DSM7, directly on DSM6/SRM). One arg only to stay inside the
+        # helper's one_arg whitelist - see synotoolbox-helper.c.
+        restore_schedule_state
+        printf '{"success":true,"result":"restored %d"}\n' "$SCHEDULE_STATE_RESTORED"
         exit 0
     fi
 
