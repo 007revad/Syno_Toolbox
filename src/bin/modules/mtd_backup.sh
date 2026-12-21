@@ -194,7 +194,7 @@ tb_backup_upload() {
     [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
     t0=$(date +%s)
     response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
-        --limit-rate "${TB_UPLOAD_RATE:-500k}" \
+        --limit-rate "${TB_UPLOAD_RATE:-2m}" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
         ${hdr[@]+"${hdr[@]}"} \
@@ -228,6 +228,42 @@ tb_backup_upload() {
     return 0
 }
 
+#--------------------------------------------------------------------------
+# "Copying to the remote NAS is still running" marker, so the Syno_Toolbox
+# window can keep its spinner going until the detached copy has finished.
+# The file holds "<pid> <start epoch>". The launcher writes pid 0 just before
+# it starts the detached copy (counted as running for 2 minutes), and the
+# detached copy then writes its own pid and removes the file when it exits.
+# A marker whose process has gone (killed, power cut) is ignored and removed.
+#--------------------------------------------------------------------------
+COPY_MARKER="${VAR_DIR}/copying_mtd_backup"
+
+tb_copy_marker_set() {
+    echo "$1 $(date +%s)" > "$COPY_MARKER" 2>/dev/null
+}
+
+# Remove the marker only if it is ours (a second copy may have started since)
+tb_copy_marker_clear_own() {
+    local pid rest
+    read -r pid rest < "$COPY_MARKER" 2>/dev/null
+    [[ $pid == "$$" ]] && rm -f "$COPY_MARKER"
+}
+
+tb_copy_running() {
+    local pid started
+    [[ -f $COPY_MARKER ]] || return 1
+    read -r pid started < "$COPY_MARKER"
+    if [[ $pid =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]]; then
+        if [[ $pid -gt 0 ]]; then
+            kill -0 "$pid" 2>/dev/null && return 0
+        elif (( $(date +%s) - started < 120 )); then
+            return 0
+        fi
+    fi
+    [[ $(whoami) == "root" ]] && rm -f "$COPY_MARKER"
+    return 1
+}
+
 # Queue a file for copying to the remote NAS(es). Nothing is sent until
 # run_push_queue, so the dd/cat image creation is never competing with uploads
 # and the files go one at a time (several large uploads at once to the same
@@ -254,16 +290,20 @@ run_push_queue() {
     for item in "${PUSH_QUEUE[@]}"; do
         echo "$item" >> "$qfile"
     done
+    tb_copy_marker_set 0
     if command -v setsid >/dev/null 2>&1; then
         setsid "$BASH" "$SCRIPT_PATH" push_queue "$qfile" </dev/null >/dev/null 2>&1 &
     else
         "$BASH" "$SCRIPT_PATH" push_queue "$qfile" </dev/null >/dev/null 2>&1 &
     fi
     disown 2>/dev/null
+    echo "Copying to remote NAS in the background - see toolbox.log for the result"
 }
 
 # push_queue mode: runs detached, one file at a time, to each target.
 if [[ $1 == "push_queue" && -f $2 ]]; then
+    tb_copy_marker_set "$$"
+    trap tb_copy_marker_clear_own EXIT
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] mtd_backup: remote copy START" >> "$TOOLBOX_LOG"
     while IFS='|' read -r file_path filename label; do
         [[ -f $file_path ]] || continue
@@ -285,7 +325,7 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.3-toolbox"
+scriptver="v1.0.4-toolbox"
 script=mtd_backup
 
 # Shell Colors
@@ -357,9 +397,11 @@ smallfixnumber=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION smallfixnum
 # Show DSM full version and model
 if [[ $buildphase == GM ]]; then buildphase=""; fi
 if [[ $smallfixnumber -gt "0" ]]; then smallfix="-U$smallfixnumber"; fi
-echo -e "$model DSM $productversion-$buildnumber$smallfix $buildphase" >> "$TOOLBOX_LOG"
+if [[ "$check" != "yes" ]]; then
+    echo -e "$model DSM $productversion-$buildnumber$smallfix $buildphase" >> "$TOOLBOX_LOG"
 
-echo -e "Backup path: ${bakpath}" >> "$TOOLBOX_LOG"
+    echo -e "Backup path: ${bakpath}" >> "$TOOLBOX_LOG"
+fi
 
 
 # Check NAS has /proc/mtd (onboard flash models only - USB DOM models
@@ -390,6 +432,10 @@ if [[ "$check" == "yes" ]]; then
             echo -e "$file_name not backed up" |& tee -a "$TOOLBOX_LOG"
         fi
     done
+    # The Syno_Toolbox window keeps checking while this line is shown
+    if tb_copy_running; then
+        echo "Copying to remote NAS..."
+    fi
     exit
 fi
 
@@ -419,8 +465,9 @@ while IFS= read -r line; do
     imgname="${baseprefix}_mtd${idx}_${safe_label}"
 
     if [[ ! -f "${bakpath}/${imgname}.img" ]]; then
-        echo -e "Backing up ${Cyan}${imgname}.img${Off} (mtd${idx} \"${label}\")" |& tee -a "$TOOLBOX_LOG"
+        echo -e "Backing up ${Cyan}${imgname}.img${Off} (mtd${idx} \"${label}\")" >> "$TOOLBOX_LOG"
         dd if="$dev" of="${bakpath:?}/${imgname:?}".img
+        echo -e "Backed up ${imgname}.img (mtd${idx} \"${label}\")" |& tee -a "$TOOLBOX_LOG"
         push_remote_copies "${bakpath}/${imgname}.img" "${imgname}.img" "mtd${idx} ${label}"
         echo "" |& tee -a "$TOOLBOX_LOG"
     else
@@ -438,8 +485,9 @@ fullimgname="${baseprefix}_mtd_full"
 
 if [[ ${#concat_parts[@]} -gt 0 ]]; then
     if [[ ! -f "${bakpath}/${fullimgname}.img" ]]; then
-        echo -e "Backing up ${Cyan}${fullimgname}.img${Off} (full chip, ${#concat_parts[@]} partitions concatenated)" |& tee -a "$TOOLBOX_LOG"
+        echo -e "Backing up ${Cyan}${fullimgname}.img${Off} (full chip, ${#concat_parts[@]} partitions concatenated)" >> "$TOOLBOX_LOG"
         cat "${concat_parts[@]}" >> "${bakpath:?}/${fullimgname:?}".img
+        echo -e "Backed up ${fullimgname}.img (full chip)" |& tee -a "$TOOLBOX_LOG"
         push_remote_copies "${bakpath}/${fullimgname}.img" "${fullimgname}.img" "full chip"
         echo "" |& tee -a "$TOOLBOX_LOG"
     else

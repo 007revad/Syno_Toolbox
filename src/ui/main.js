@@ -1062,12 +1062,72 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     // spinners together (DSM Configuration Backup, Backup Synoboot
     // Image, Backup MTD Image all share the .tb-backup-scan-spinner
     // class) since they all reflect the one scan in scanToolboxNas.
+    //
+    // The same spinner also shows while that row's own backup is being made
+    // or copied to the other NAS (this.backupBusy[moduleId], set by
+    // watchBackupCopy and onSave below), so it stays on until both are done.
     updateBackupScanSpinner: function() {
         var self = this;
         if (!this.toolsPanel) { return; }
+        var busyMap = this.backupBusy || {};
         Ext.each(this.toolsPanel.querySelectorAll(".tb-backup-scan-spinner"), function(spinnerEl) {
-            Ext.fly(spinnerEl)[self.backupScanInFlight ? "addClass" : "removeClass"]("show");
+            var rowEl = spinnerEl.parentNode;
+            while (rowEl && !(rowEl.getAttribute && rowEl.getAttribute("data-module-id"))) { rowEl = rowEl.parentNode; }
+            var busy = rowEl && busyMap[rowEl.getAttribute("data-module-id")];
+            Ext.fly(spinnerEl)[(self.backupScanInFlight || busy) ? "addClass" : "removeClass"]("show");
         });
+    },
+
+    // Backup rows whose spinner follows a backup or copy in progress
+    isBackupModuleId: function(id) {
+        return id === "config_backup" || id === "synoboot_backup" || id === "mtd_backup";
+    },
+
+    setBackupBusy: function(moduleId, busy) {
+        this.backupBusy = this.backupBusy || {};
+        this.backupBusy[moduleId] = !!busy;
+        this.updateBackupScanSpinner();
+    },
+
+    // The backup scripts copy to the other NAS from a detached process, after
+    // Save has already returned. While that copy runs their `check` output
+    // contains "Copying to remote NAS" (see tb_copy_running in the scripts),
+    // so this keeps the row's spinner on and re-runs `check` every 5 seconds,
+    // showing its output, until the line disappears (or 3 hours pass).
+    // Started after Save and whenever a check finds a copy already running
+    // (window opened or Refreshed mid-copy). One watcher per module.
+    watchBackupCopy: function(moduleId) {
+        var self = this;
+        this.backupWatch = this.backupWatch || {};
+        if (this.backupWatch[moduleId]) { return; }
+        this.backupWatch[moduleId] = true;
+        this.setBackupBusy(moduleId, true);
+        var started = new Date().getTime();
+
+        var finish = function() {
+            self.backupWatch[moduleId] = false;
+            self.setBackupBusy(moduleId, false);
+        };
+        var poll = function() {
+            if (!self.listEl || !document.body.contains(self.listEl)) { finish(); return; }
+            SYNO.SDS.Syno_Toolbox.apiCall("check", { module_id: moduleId }, function(resp) {
+                var rowEl = self.listEl && self.listEl.querySelector('.tb-row[data-module-id="' + moduleId + '"]');
+                if (!rowEl) { finish(); return; }
+                var resultEl = rowEl.querySelector('[data-result-for="' + moduleId + '"]');
+                var text = (resp && resp.success) ? String(resp.result || "") : "";
+                if (resultEl) {
+                    resultEl.innerHTML = resp && resp.success
+                        ? self.safeResultHtml(text || "(no output)")
+                        : self.safeResultHtml("Error: " + ((resp && resp.message) || "unknown"));
+                }
+                if (/Copying to remote NAS/.test(text) && (new Date().getTime() - started) < 3 * 60 * 60 * 1000) {
+                    setTimeout(poll, 5000);
+                } else {
+                    finish();
+                }
+            });
+        };
+        setTimeout(poll, 3000);
     },
 
     // Mod-agnostic - works purely off the modal's current DOM state
@@ -2169,6 +2229,12 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             resultEl.innerHTML = resp && resp.success
                 ? this.safeResultHtml(resp.result || "(no output)")
                 : this.safeResultHtml("Error: " + ((resp && resp.message) || "unknown"));
+            // A backup is being copied to another NAS right now: keep the
+            // spinner on and keep checking until it has finished
+            if (resp && resp.success && this.isBackupModuleId(moduleId) &&
+                /Copying to remote NAS/.test(String(resp.result || ""))) {
+                this.watchBackupCopy(moduleId);
+            }
         }).createDelegate(this));
     },
 
@@ -2270,11 +2336,19 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         var formData = this.collectFormJson();
         var changedIds = this.computeChangedModuleIds(formData);
         var formJson = Ext.encode(formData);
+        // Save runs a newly enabled backup before it returns, so show the
+        // backup rows' spinner from now (it carries on through the copy to
+        // the other NAS - see watchBackupCopy)
+        var backupIds = changedIds.filter(function(id) {
+            return this.isBackupModuleId(id) && formData[id + "_enabled"] === "yes";
+        }, this);
+        backupIds.forEach(function(id) { this.setBackupBusy(id, true); }, this);
         SYNO.SDS.Syno_Toolbox.apiCall("save", { form_json: formJson }, "POST", (function(resp) {
             if (resp && resp.success) {
                 this.setStatus("Saved");
                 this.refreshAfterSave(changedIds, resp.results || {});
             } else {
+                backupIds.forEach(function(id) { this.setBackupBusy(id, false); }, this);
                 this.setStatus((resp && resp.message) || "Failed to save");
                 this.saveBtn.disabled = false;
             }
@@ -2322,9 +2396,13 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     // is only a fallback for modules like restore_fan_speed that have no
     // disable_args, so save() ran nothing for them to capture.
     refreshAfterSave: function(changedIds, results) {
+        var backupIds = changedIds.filter(this.isBackupModuleId, this);
         SYNO.SDS.Syno_Toolbox.apiCall("getstate", {}, (function(resp) {
             this.setDirty(false);
-            if (!resp || !resp.success) { return; }
+            if (!resp || !resp.success) {
+                backupIds.forEach(function(id) { this.setBackupBusy(id, false); }, this);
+                return;
+            }
             this.modules = resp.result || [];
             this.dsmBuild = parseInt(resp.dsm_build, 10) || 0;
 
@@ -2377,6 +2455,19 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 } else if (savedOut !== undefined) {
                     var resultEl3 = rowEl.querySelector('[data-result-for="' + id + '"]');
                     if (resultEl3) { resultEl3.innerHTML = this.safeResultHtml("(no output)"); }
+                }
+            }, this);
+
+            // A backup that was just enabled may still be copying to another
+            // NAS: the watcher keeps the spinner on and the status current
+            // until it has finished. One that was just disabled has nothing
+            // to wait for.
+            backupIds.forEach(function(id) {
+                var m = this.findModule(id);
+                if (m && m.current_enabled === "yes") {
+                    this.watchBackupCopy(id);
+                } else {
+                    this.setBackupBusy(id, false);
                 }
             }, this);
         }).createDelegate(this));

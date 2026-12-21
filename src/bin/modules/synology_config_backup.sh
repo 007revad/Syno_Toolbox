@@ -13,7 +13,7 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.12-toolbox"
+scriptver="v1.1.13-toolbox"
 # v1.1.11-toolbox: remote copy runs detached with per-target logging and
 # connect/stall timeouts, so an unresponsive peer cannot hang the caller.
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
@@ -104,6 +104,43 @@ Remote2_Toolbox_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_bac
 # Absolute path of this script (relaunched detached for the remote copy)
 SCRIPT_PATH="$PKG_ROOT/target/bin/modules/synology_config_backup.sh"
 
+#--------------------------------------------------------------------------
+# "Copying to the remote NAS is still running" marker, so the Syno_Toolbox
+# window can keep its spinner going until the detached copy has finished.
+# The file holds "<pid> <start epoch>". The launcher writes pid 0 just before
+# it starts the detached copy (counted as running for 2 minutes), and the
+# detached copy then writes its own pid and removes the file when it exits.
+# A marker whose process has gone (killed, power cut) is ignored and removed.
+#--------------------------------------------------------------------------
+COPY_MARKER="${VAR_DIR}/copying_config_backup"
+
+tb_copy_marker_set() {
+    echo "$1 $(date +%s)" > "$COPY_MARKER" 2>/dev/null
+}
+
+# Remove the marker only if it is ours (a second copy may have started since)
+tb_copy_marker_clear_own() {
+    local pid rest
+    read -r pid rest < "$COPY_MARKER" 2>/dev/null
+    [[ $pid == "$$" ]] && rm -f "$COPY_MARKER"
+}
+
+tb_copy_running() {
+    local pid started
+    [[ -f $COPY_MARKER ]] || return 1
+    read -r pid started < "$COPY_MARKER"
+    if [[ $pid =~ ^[0-9]+$ && $started =~ ^[0-9]+$ ]]; then
+        if [[ $pid -gt 0 ]]; then
+            kill -0 "$pid" 2>/dev/null && return 0
+        elif (( $(date +%s) - started < 120 )); then
+            return 0
+        fi
+    fi
+    [[ $(whoami) == "root" ]] && rm -f "$COPY_MARKER"
+    return 1
+}
+
+
 if [[ $dsm -ge 7 ]]; then
     nmblookup_cmd="/usr/local/bin/nmblookup"
 else
@@ -152,6 +189,10 @@ if [[ $1 == "check" ]]; then
         echo "Last backup: $latest_backup"
     elif [[ "$no_task" != "yes" ]]; then
         echo "No backup yet"
+    fi
+    # The Syno_Toolbox window keeps checking while this line is shown
+    if tb_copy_running; then
+        echo "Copying to remote NAS..."
     fi
     exit 0
 fi
@@ -341,9 +382,9 @@ tb_backup_upload() {
     # --limit-rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls when
     # a body of roughly 256 KB or more arrives at full LAN speed (reproduced NAS
     # to NAS as well as from the router), but handles the same file when sent at
-    # a capped rate. 500 KB/s moves a 1 MB config backup in about 2 seconds.
+    # a capped rate. 2 MB/s was tested NAS to NAS with a 40 MiB body (500 KB/s before).
     response=$(curl -s -k --connect-timeout 10 --max-time 300 \
-        --limit-rate "${TB_UPLOAD_RATE:-500k}" \
+        --limit-rate "${TB_UPLOAD_RATE:-2m}" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
         ${hdr[@]+"${hdr[@]}"} \
@@ -482,6 +523,8 @@ fi
 # and only copies the already-exported file to the remote NAS(es).
 
 if [[ $1 == "remote_copy" ]]; then
+    tb_copy_marker_set "$$"
+    trap tb_copy_marker_clear_own EXIT
     Target_DIR="$(dirname "$2")"
     File_Name="$(basename "$2")"
     if [[ ! -f "$2" ]]; then
@@ -542,6 +585,7 @@ fi
 
 if [[ $Remote_Backup == "yes" || $Remote2_Backup == "yes" ]]; then
     : "${TOOLBOX_LOG:=${VAR_DIR}/toolbox.log}"
+    tb_copy_marker_set 0
     if command -v setsid >/dev/null 2>&1; then
         setsid "$BASH" "$SCRIPT_PATH" remote_copy "${Target_DIR}/${File_Name}" \
             </dev/null >>"$TOOLBOX_LOG" 2>&1 &
