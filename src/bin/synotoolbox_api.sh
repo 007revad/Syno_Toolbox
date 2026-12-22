@@ -922,8 +922,17 @@ receive_backup)
     fi
 
     TARGET_DIR="$(tb_get "$TARGET_DIR_KEY" "")"
-    if [[ -z "$TARGET_DIR" || ! -d "$TARGET_DIR" ]]; then
-        echo '{"success":false,"message":"No valid backup target dir configured on this NAS"}'
+    if [[ -z "$TARGET_DIR" ]]; then
+        case "$TARGET_DIR_KEY" in
+            synoboot_backup_path) KIND="Synoboot backup path" ;;
+            mtd_backup_path)      KIND="MTD backup path" ;;
+            *)                    KIND="DSM configuration backup path" ;;
+        esac
+        printf '{"success":false,"message":"%s not set on %s"}\n' "$KIND" "$(hostname)"
+        cleanup_tmp
+        exit 1
+    elif [[ ! -d "$TARGET_DIR" ]]; then
+        printf '{"success":false,"message":"Backup folder %s not found on %s"}\n' "${TARGET_DIR//[^A-Za-z0-9._\/ +-]/}" "$(hostname)"
         cleanup_tmp
         exit 1
     fi

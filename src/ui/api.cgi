@@ -211,7 +211,14 @@ POST)
 
         if [ "$RUN_RC" -ne 0 ]; then
             log "[ERROR] receive_backup ${FILENAME} failed (rc=${RUN_RC}): ${RUN_OUT}"
-            json_response false "${RUN_OUT:-Failed to receive backup}" ""
+            # receive_backup prints its own JSON reply before exiting 1;
+            # pass that through as is instead of wrapping it in another
+            # message (which made senders show "failed: {\").
+            if [[ "$RUN_OUT" == "{"* ]]; then
+                echo "$RUN_OUT"
+            else
+                json_response false "${RUN_OUT:-Failed to receive backup}" ""
+            fi
         else
             echo "$RUN_OUT"
         fi
@@ -489,12 +496,12 @@ check)
     ;;
 
 getlog)
-    # Read-only: the last lines of one of the three backup modules' own
-    # logs. The module id is checked against a fixed list and the file
+    # Read-only: the last lines of one module's own log (the three backup
+    # modules and Check Access from Internet). The module id is checked against a fixed list and the file
     # name is built here, so no path from the request is ever used.
     MODULE_ID="${PARAM[module_id]}"
     case "$MODULE_ID" in
-    config_backup|synoboot_backup|mtd_backup) ;;
+    config_backup|synoboot_backup|mtd_backup|check_internet_access) ;;
     *)
         json_response false "Unknown module" ""
         exit 0

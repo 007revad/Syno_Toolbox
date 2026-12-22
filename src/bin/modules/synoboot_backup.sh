@@ -205,7 +205,12 @@ tb_upload_rate() {
 # off after ~200 KB and the receiver kept the stub. --max-time is scaled to
 # the file size, --speed-limit/--speed-time abort a transfer that has stopped
 # moving, --connect-timeout stops a dead peer holding up the queue.
+# Peers that said "backup path not set" (or folder missing) are not tried
+# again for the rest of this run - every other file would be refused the same way.
+TB_SKIP_PEERS=" "
+
 tb_backup_upload() {
+    [[ $TB_SKIP_PEERS == *" ${1}:${2} "* ]] && return 1
     local ip="$1" port="$2" secret="$3"
     local file_path="$4" filename="$5" label="$6"
     local url response success message size maxtime t0 rc
@@ -269,6 +274,10 @@ tb_backup_upload() {
     if [[ $success != "true" ]]; then
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
         tb_say "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
+        if [[ $message == *"path not set on"* || $message == "Backup folder "*"not found on"* ]]; then
+            TB_SKIP_PEERS+="${ip}:${port} "
+            tb_log "[INFO] Skipping the rest of the files for ${label} (${ip}) in this run"
+        fi
         return 1
     fi
 
@@ -382,7 +391,8 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.12-toolbox"
+scriptver="v1.0.13-toolbox"
+# v1.0.13-toolbox: a peer that reports its backup path is not set is skipped for the rest of the run.
 # v1.0.12-toolbox: logs only to its own synoboot_backup.log (View Log button).
 # v1.0.11-toolbox: an upload that stalls is retried once at 128 KB/s.
 # v1.0.10-toolbox: upload send rate chosen per sender (DSM 7 2 MB/s, DSM 6 128 KB/s)

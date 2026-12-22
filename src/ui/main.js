@@ -1240,7 +1240,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 return;
             }
             var text = (resp.result && resp.result.log) || "";
-            this.viewlogTextEl.textContent = text || "No log entries yet.";
+            this.viewlogTextEl.textContent = text || "Nothing logged yet.";
             this.viewlogTextEl.scrollTop = this.viewlogTextEl.scrollHeight;
             this.viewlogStatusEl.textContent = text ? "Last 500 lines" : "";
         }).createDelegate(this));
@@ -1662,6 +1662,11 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                     '<button type="button" class="tb-failed-logins-settings">Settings</button>';
 
             default:
+                // Check Access from Internet keeps its last results in
+                // check_internet_access.log - View shows it (getlog).
+                if (mod.id === "check_internet_access") {
+                    return '<button type="button" class="tb-backup-viewlog" title="Show the results of the last check">View</button>';
+                }
                 return "";
         }
     },

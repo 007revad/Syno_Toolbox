@@ -1,11 +1,12 @@
 v2.0.47
 - Added "Package Volumes" button to Packages tab to show the volume each package is installed on.
 - Added "SRM Configuration Backup" for Synology routers.
+- Added View Log button to Check Access from Internet.
+- Added View Log buttons to DSM/SRM Configuration Backup, Synoboot Backup and MTD Backup.
 - Changed "DSM/SRM Configuration Backup" so a receiving NAS verifies the size is correct before saving it.
 - Changed "Synoboot Backup" so a receiving NAS verifies the size is correct before saving it.
 - Changed "MTD Backup" so a receiving NAS verifies the size is correct before saving it.
 - Added sha256 files for DSM/SRM Configuration, Synoboot and MTD backups so users can verify their backups haven't later become corrupted.
-- Added a View Log button for SynoBoot Backup, MTD Backup and DSM/SRM Configuration Backup.
 - During installation automatically appends .incomplete to old, undersize, DSM/SRM Configuration, Synoboot and MTD backups.
 - Reduced the "DSM/SRM Configuration Backup" timeouts.
 - Added a 5 seconds timeout to nmblookup calls.
