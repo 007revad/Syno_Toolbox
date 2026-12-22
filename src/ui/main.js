@@ -230,6 +230,9 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  .tb-backupset-spinner { margin-right:0; }',
             '  .tb-backupset-save { padding:5px 18px; border:1px solid #1B8AED; background:#1B8AED; color:#fff; border-radius:4px; cursor:pointer; font-weight:bold; font-size:13px; }',
             '  .tb-backupset-save:disabled { opacity:0.5; cursor:default; }',
+            '  .tb-viewlog { width:720px; }',
+            '  .tb-viewlog-text { margin:0; padding:8px; height:360px; overflow:auto; background:#f7f7f7; border:1px solid #ddd; border-radius:3px; font-family:Consolas,Menlo,monospace; font-size:12px; line-height:1.4; white-space:pre-wrap; word-break:break-all; user-select:text; -webkit-user-select:text; cursor:text; }',
+            '  .tb-viewlog-btn { padding:5px 14px; border:1px solid #1B8AED; background:#fff; color:#1B8AED; border-radius:4px; cursor:pointer; font-weight:bold; font-size:13px; margin-left:6px; }',
             '</style>',
             '<div class="tb-body">',
             '  <div class="tb-toolbar">',
@@ -365,6 +368,16 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '          <span class="tb-backupset-status"></span>',
             '        </span>',
             '        <button type="button" class="tb-backupset-save">Save</button>',
+            '      </div>',
+            '    </div>',
+            '  </div>',
+            '  <div class="tb-backupset-backdrop tb-viewlog-backdrop">',
+            '    <div class="tb-backupset tb-viewlog">',
+            '      <div class="tb-backupset-header"><span class="tb-viewlog-title">Log</span><button type="button" class="tb-backupset-close tb-viewlog-close" aria-label="Close">\u00d7</button></div>',
+            '      <div class="tb-backupset-body"><pre class="tb-viewlog-text"></pre></div>',
+            '      <div class="tb-backupset-footer">',
+            '        <span class="tb-backupset-savestatus"><span class="tb-viewlog-status"></span></span>',
+            '        <span><button type="button" class="tb-viewlog-btn tb-viewlog-copy">Copy</button><button type="button" class="tb-viewlog-btn tb-viewlog-refresh">Refresh</button></span>',
             '      </div>',
             '    </div>',
             '  </div>',
@@ -508,6 +521,17 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         Ext.fly(el.querySelector(".tb-backupset-save")).on("click", this.saveBackupSettings, this);
         Ext.fly(this.backupsetBackdrop).on("click", (function(ev) {
             if (ev.getTarget() === this.backupsetBackdrop) { this.closeBackupSettings(); }
+        }).createDelegate(this));
+
+        this.viewlogBackdrop = el.querySelector(".tb-viewlog-backdrop");
+        this.viewlogTitleEl = el.querySelector(".tb-viewlog-title");
+        this.viewlogTextEl = el.querySelector(".tb-viewlog-text");
+        this.viewlogStatusEl = el.querySelector(".tb-viewlog-status");
+        Ext.fly(el.querySelector(".tb-viewlog-close")).on("click", this.closeViewLog, this);
+        Ext.fly(el.querySelector(".tb-viewlog-refresh")).on("click", function() { this.loadViewLog(); }, this);
+        Ext.fly(el.querySelector(".tb-viewlog-copy")).on("click", this.copyViewLog, this);
+        Ext.fly(this.viewlogBackdrop).on("click", (function(ev) {
+            if (ev.getTarget() === this.viewlogBackdrop) { this.closeViewLog(); }
         }).createDelegate(this));
 
         // DSM's desktop chrome suppresses the native right-click menu
@@ -1190,6 +1214,51 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         Ext.fly(this.backupsetBackdrop).removeClass("open");
     },
 
+    // View Log: shows the last lines of the module's own log
+    // (config_backup.log, synoboot_backup.log or mtd_backup.log).
+    openViewLog: function(mod) {
+        if (!mod) { return; }
+        this.viewlogModuleId = mod.id;
+        this.viewlogTitleEl.textContent = (mod.name || mod.id) + " log";
+        this.viewlogTextEl.textContent = "";
+        Ext.fly(this.viewlogBackdrop).addClass("open");
+        this.loadViewLog();
+    },
+
+    closeViewLog: function() {
+        Ext.fly(this.viewlogBackdrop).removeClass("open");
+    },
+
+    loadViewLog: function() {
+        var moduleId = this.viewlogModuleId;
+        if (!moduleId) { return; }
+        this.viewlogStatusEl.textContent = "Loading...";
+        SYNO.SDS.Syno_Toolbox.apiCall("getlog", { module_id: moduleId }, (function(resp) {
+            if (moduleId !== this.viewlogModuleId) { return; }
+            if (!resp || !resp.success) {
+                this.viewlogStatusEl.textContent = (resp && resp.message) || "Could not read the log";
+                return;
+            }
+            var text = (resp.result && resp.result.log) || "";
+            this.viewlogTextEl.textContent = text || "No log entries yet.";
+            this.viewlogTextEl.scrollTop = this.viewlogTextEl.scrollHeight;
+            this.viewlogStatusEl.textContent = text ? "Last 500 lines" : "";
+        }).createDelegate(this));
+    },
+
+    copyViewLog: function() {
+        var ta = document.createElement("textarea");
+        ta.value = this.viewlogTextEl.textContent;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        var ok = false;
+        try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+        document.body.removeChild(ta);
+        this.viewlogStatusEl.textContent = ok ? "Copied" : "Copy failed - select the text and copy it";
+    },
+
     // Re-fetches getstate and updates this.modules only - no full DOM
     // rebuild (renderList), no re-running module checks, no WOL scan or
     // pkg_updates regeneration (unlike loadState, which does all of
@@ -1548,6 +1617,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                     '<input type="text" class="tb-path" placeholder="/volume1/backup" value="' + Ext.util.Format.htmlEncode(f.path || "") + '" style="width:200px;">' +
                     ' <button type="button" class="tb-browse">Browse</button>' +
                     ' <button type="button" class="tb-backup-settings" title="Set the shared secret and remote NAS destinations used for backup transfers">Settings</button>' +
+                    ' <button type="button" class="tb-backup-viewlog" title="Show this module\'s log">View Log</button>' +
                     ' <img class="tb-spinner tb-backup-scan-spinner" src="/webman/3rdparty/Syno_Toolbox/images/wait_triangle_blue_40p.gif" alt="" width="16" height="16" style="margin-left:6px;">';
 
             case "toggle-volume-numeric":
@@ -1616,6 +1686,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '<input type="text" class="tb-target-dir" placeholder="/volume1/backup" value="' + Ext.util.Format.htmlEncode(f.target_dir || "") + '" style="width:200px;">' +
             '<button type="button" class="tb-browse-target-dir">Browse</button>' +
             '<button type="button" class="tb-backup-settings" title="Set the shared secret and remote NAS destinations used for backup transfers">Settings</button>' +
+            '<button type="button" class="tb-backup-viewlog" title="Show this module\'s log">View Log</button>' +
             '<img class="tb-spinner tb-backup-scan-spinner" src="/webman/3rdparty/Syno_Toolbox/images/wait_triangle_blue_40p.gif" alt="" width="16" height="16">' +
             '</div>';
     },
@@ -1745,6 +1816,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 // since. That's exactly what made a just-saved change
                 // look like it reverted on reopen.
                 Ext.fly(backupSettingsBtn).on("click", (function() { this.openBackupSettings(this.findModule(moduleId)); }).createDelegate(this));
+            }
+            var viewLogBtn = rowEl.querySelector(".tb-backup-viewlog");
+            if (viewLogBtn) {
+                Ext.fly(viewLogBtn).on("click", (function() { this.openViewLog(this.findModule(moduleId)); }).createDelegate(this));
             }
 
             if (mod && mod.control === "toggle-wol-selector") {

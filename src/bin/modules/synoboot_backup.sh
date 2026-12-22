@@ -26,7 +26,26 @@ else
     VAR_DIR="${PKG_ROOT}/etc"
 fi
 TOOLBOX_CONF="${VAR_DIR}/toolbox.conf"
-TOOLBOX_LOG="${VAR_DIR}/toolbox.log"
+MODULE_LOG="${VAR_DIR}/synoboot_backup.log"
+
+# This module logs only to its own file (shown by the View Log button in the
+# Syno_Toolbox window). tb_log writes one timestamped line with any colour
+# codes removed; tb_say shows the line as before and logs it too.
+tb_log() {
+    local msg esc=$'\033'
+    msg="$(echo -e "$*" | sed "s/${esc}\[[0-9;]*m//g" | tr '\n' ' ')"
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${msg% }" >> "$MODULE_LOG" 2>/dev/null
+}
+tb_say() { echo -e "$*"; tb_log "$*"; }
+
+# Keep the log from growing for ever: when it passes about 500 KB only the
+# last 2000 lines are kept. World-readable so the Syno_Toolbox window can show it.
+tb_log_trim() {
+    if [[ -f $MODULE_LOG ]] && [[ $(wc -c < "$MODULE_LOG") -gt 500000 ]]; then
+        tail -n 2000 "$MODULE_LOG" > "${MODULE_LOG}.tmp" && mv "${MODULE_LOG}.tmp" "$MODULE_LOG"
+    fi
+    chmod 644 "$MODULE_LOG" 2>/dev/null
+}
 
 # Set bakpath to suit the location to backup to
 bakpath="$(/usr/syno/bin/synogetkeyvalue $TOOLBOX_CONF synoboot_backup_path)"
@@ -78,7 +97,7 @@ Remote2_Skip=no
 if [[ $Remote2_Backup == "yes" ]]; then
     if [[ $Remote2_IP == "$Remote_IP" ]]; then
         Remote2_Skip=yes
-        echo -e "Skipping 2nd remote backup as $Remote2_IP is the same as Remote backup $Remote_IP" |& tee -a "$TOOLBOX_LOG"
+        tb_say "Skipping 2nd remote backup as $Remote2_IP is the same as Remote backup $Remote_IP"
     else
         Remote2_Host=$(timeout 5 "$nmblookup_cmd" -A "$Remote2_IP" | sed -n 2p | cut -d ' ' -f1)
         Remote2_Host="${Remote2_Host:1}"
@@ -192,12 +211,12 @@ tb_backup_upload() {
     local url response success message size maxtime t0 rc
 
     if ! command -v curl >/dev/null 2>&1; then
-        echo -e "${Error}Error:${Off} curl not found - required for Syno_Toolbox backup transfer" |& tee -a "$TOOLBOX_LOG"
+        tb_say "${Error}Error:${Off} curl not found - required for Syno_Toolbox backup transfer"
         return 1
     fi
 
     if [[ -z $secret ]]; then
-        echo -e "${Error}Error:${Off} No shared secret configured - set one in Syno_Toolbox's Backup Transfer Settings on both NAS" |& tee -a "$TOOLBOX_LOG"
+        tb_say "${Error}Error:${Off} No shared secret configured - set one in Syno_Toolbox's Backup Transfer Settings on both NAS"
         return 1
     fi
 
@@ -230,7 +249,7 @@ tb_backup_upload() {
         # sometimes stalls a body that arrives too fast, and it discards an
         # incomplete upload, so one retry at a slow rate is safe.
         if [[ $rc -eq 28 && $attempt -eq 1 && $bps_try -gt 131072 ]]; then
-            echo "Syno_Toolbox transfer to ${label} (${ip}) stalled after $(( $(date +%s) - t0 ))s (rate limit ${rate_try}) - retrying once at 128 KB/s" |& tee -a "$TOOLBOX_LOG"
+            tb_say "Syno_Toolbox transfer to ${label} (${ip}) stalled after $(( $(date +%s) - t0 ))s (rate limit ${rate_try}) - retrying once at 128 KB/s"
             attempt=2; rate_try="128k"; bps_try=131072
             retry_note=", retried at 128 KB/s"
             sleep 2
@@ -241,7 +260,7 @@ tb_backup_upload() {
     UPLOAD_SECS=$(( $(date +%s) - t_all ))
 
     if [[ $rc -ne 0 ]]; then
-        echo -e "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)" |& tee -a "$TOOLBOX_LOG"
+        tb_say "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)"
         return 1
     fi
 
@@ -249,7 +268,7 @@ tb_backup_upload() {
 
     if [[ $success != "true" ]]; then
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
-        echo -e "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}" |& tee -a "$TOOLBOX_LOG"
+        tb_say "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
         return 1
     fi
 
@@ -319,7 +338,7 @@ push_remote_copies() {
 # Detached with setsid so it survives the caller finishing (boot module, web
 # request, scheduled task), and with stdout/stderr off the caller's pipe so
 # the caller is never left waiting for the transfers. Progress and errors go
-# to toolbox.log.
+# to this module's own log.
 run_push_queue() {
     local qfile item
     [[ ${#PUSH_QUEUE[@]} -gt 0 ]] || return 0
@@ -335,35 +354,36 @@ run_push_queue() {
         "$BASH" "$SCRIPT_PATH" push_queue "$qfile" </dev/null >/dev/null 2>&1 &
     fi
     disown 2>/dev/null
-    echo "Copying to remote NAS in the background - see toolbox.log for the result"
+    echo "Copying to remote NAS in the background - see View Log for the result"
 }
 
 # push_queue mode: runs detached, one file at a time, to each target.
 if [[ $1 == "push_queue" && -f $2 ]]; then
     tb_copy_marker_set "$$"
     trap tb_copy_marker_clear_own EXIT
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] synoboot_backup: remote copy START" >> "$TOOLBOX_LOG"
+    tb_log "[INFO] synoboot_backup: remote copy START"
     while IFS='|' read -r file_path filename label; do
         [[ -f $file_path ]] || continue
         if [[ $Remote_Backup == "yes" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote_Host:-$Remote_IP}"; then
-                echo -e "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
+                tb_say "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
             fi
         fi
         if [[ $Remote2_Backup == "yes" && $Remote2_Skip == "no" ]]; then
             if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                 "$file_path" "$filename" "${Remote2_Host:-$Remote2_IP}"; then
-                echo -e "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})" |& tee -a "$TOOLBOX_LOG"
+                tb_say "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${label}, ${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
             fi
         fi
     done < "$2"
     rm -f "$2"
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] synoboot_backup: remote copy FINISH" >> "$TOOLBOX_LOG"
+    tb_log "[INFO] synoboot_backup: remote copy FINISH"
     exit 0
 fi
 
-scriptver="v1.0.11-toolbox"
+scriptver="v1.0.12-toolbox"
+# v1.0.12-toolbox: logs only to its own synoboot_backup.log (View Log button).
 # v1.0.11-toolbox: an upload that stalls is retried once at 128 KB/s.
 # v1.0.10-toolbox: upload send rate chosen per sender (DSM 7 2 MB/s, DSM 6 128 KB/s)
 # and --max-time scaled to the file size and that rate.
@@ -399,15 +419,18 @@ Off=""
 # Check script is running as root
 if [[ $(whoami) != "root" ]]; then
     #ding
-    echo -e "${Error}Error:${Off} This script must be run as sudo or root!" |& tee -a "$TOOLBOX_LOG"
+    tb_say "${Error}Error:${Off} This script must be run as sudo or root!"
     exit 1
 fi
+
+# Trim this module's own log if it has grown large (not on a status check)
+[[ $check == "yes" ]] || tb_log_trim
 
 # Check script is running on a Synology NAS
 if ! uname -a | grep -i synology >/dev/null; then
     #ding
-    echo -e "${Error}Error:${Off} This script is NOT running on a Synology NAS!" |& tee -a "$TOOLBOX_LOG"
-    echo -e "Copy the script to a folder on the Synology and run it from there." >> "$TOOLBOX_LOG"
+    tb_say "${Error}Error:${Off} This script is NOT running on a Synology NAS!"
+    tb_log "Copy the script to a folder on the Synology and run it from there."
     exit 1  # Not a Synology NAS
 fi
 
@@ -442,24 +465,24 @@ smallfixnumber=$(/usr/syno/bin/synogetkeyvalue /etc.defaults/VERSION smallfixnum
 if [[ $buildphase == GM ]]; then buildphase=""; fi
 if [[ $smallfixnumber -gt "0" ]]; then smallfix="-U$smallfixnumber"; fi
 if [[ "$check" != "yes" ]]; then
-    echo -e "$model DSM $productversion-$buildnumber$smallfix $buildphase" >> "$TOOLBOX_LOG"
+    tb_log "$model DSM $productversion-$buildnumber$smallfix $buildphase"
 
-    echo -e "Backup path: ${bakpath}" >> "$TOOLBOX_LOG"
+    tb_log "Backup path: ${bakpath}"
 fi
 
 
 # Check NAS has /dev/synoboot
 if [[ ! -e /dev/synoboot ]]; then
     #ding
-    echo -e "${Error}Error:${Off} /dev/synoboot not found!" >> "$TOOLBOX_LOG"
-    echo -e "Unsupported Synology model: $model  Use Backup MTD Image instead." |& tee -a "$TOOLBOX_LOG"
+    tb_log "${Error}Error:${Off} /dev/synoboot not found!"
+    tb_say "Unsupported Synology model: $model  Use Backup MTD Image instead."
     exit
 fi
 
 # Check backup folder exists
 if [[ ! -d $bakpath ]]; then
     #ding
-    echo -e "${Error}Error:${Off} Backup path not found: ${bakpath}" |& tee -a "$TOOLBOX_LOG"
+    tb_say "${Error}Error:${Off} Backup path not found: ${bakpath}"
     exit 1
 fi
 
@@ -487,12 +510,12 @@ imgname="${model}_${serial}_${productversion}-${buildnumber}${smallfix}_synoboot
 
 # Backup USB DOM synoboot disk
 if [[ ! -f ${bakpath}/${imgname}.img ]]; then
-    echo -e "Backing up ${Cyan}${imgname}.img${Off}" >> "$TOOLBOX_LOG"
+    tb_log "Backing up ${Cyan}${imgname}.img${Off}"
     dd if=/dev/synoboot of="${bakpath:?}/${imgname:?}".img
-    echo -e "Backed up ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "Backed up ${imgname}.img"
     push_remote_copies "${bakpath}/${imgname}.img" "${imgname}.img" "synoboot"
 else
-    echo -e "synoboot backup already exists: ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "synoboot backup already exists: ${imgname}.img"
 fi
 
 
@@ -501,12 +524,12 @@ imgname="${model}_${serial}_${productversion}-${buildnumber}${smallfix}_synoboot
 
 # Backup USB DOM synoboot1 partition
 if [[ ! -f ${bakpath}/${imgname}.img ]]; then
-    echo -e "Backing up ${Cyan}${imgname}.img${Off}" >> "$TOOLBOX_LOG"
+    tb_log "Backing up ${Cyan}${imgname}.img${Off}"
     dd if=/dev/synoboot1 of="${bakpath:?}/${imgname:?}".img
-    echo -e "Backed up ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "Backed up ${imgname}.img"
     push_remote_copies "${bakpath}/${imgname}.img" "${imgname}.img" "synoboot1"
 else
-    echo -e "synoboot1 backup already exists: ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "synoboot1 backup already exists: ${imgname}.img"
 fi
 
 
@@ -515,12 +538,12 @@ imgname="${model}_${serial}_${productversion}-${buildnumber}${smallfix}_synoboot
 
 # Backup USB DOM synoboot2 partition
 if [[ ! -f ${bakpath}/${imgname}.img ]]; then
-    echo -e "Backing up ${Cyan}${imgname}.img${Off}" >> "$TOOLBOX_LOG"
+    tb_log "Backing up ${Cyan}${imgname}.img${Off}"
     dd if=/dev/synoboot2 of="${bakpath:?}/${imgname:?}".img
-    echo -e "Backed up ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "Backed up ${imgname}.img"
     push_remote_copies "${bakpath}/${imgname}.img" "${imgname}.img" "synoboot2"
 else
-    echo -e "synoboot2 backup already exists: ${imgname}.img" |& tee -a "$TOOLBOX_LOG"
+    tb_say "synoboot2 backup already exists: ${imgname}.img"
 fi
 
 #echo -e "\nFinished\n"

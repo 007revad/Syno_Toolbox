@@ -13,9 +13,12 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.14-toolbox"
-# v1.1.14-toolbox: upload send rate chosen per sender (DSM 7 2 MB/s, SRM 500 KB/s,
-# DSM 6 128 KB/s) and --max-time scaled to the file size and that rate.
+scriptver="v1.1.16-toolbox"
+# v1.1.16-toolbox: logs only to its own config_backup.log (View Log button).
+# v1.1.15-toolbox: config backups send at 500 KB/s on DSM 7 and SRM (128 KB/s on
+# DSM 6), and an upload that stalls is retried once at 128 KB/s.
+# v1.1.14-toolbox: send rate chosen per sender and --max-time scaled to the file
+# size and that rate.
 # v1.1.11-toolbox: remote copy runs detached with per-target logging and
 # connect/stall timeouts, so an unresponsive peer cannot hang the caller.
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
@@ -105,6 +108,27 @@ Remote2_Toolbox_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_bac
 
 # Absolute path of this script (relaunched detached for the remote copy)
 SCRIPT_PATH="$PKG_ROOT/target/bin/modules/synology_config_backup.sh"
+
+#--------------------------------------------------------------------------
+# This module logs only to its own file (shown by the View Log button in the
+# Syno_Toolbox window). tb_log writes one timestamped line to it.
+#--------------------------------------------------------------------------
+MODULE_LOG="${VAR_DIR}/config_backup.log"
+
+tb_log() {
+    local msg
+    msg="$(echo -e "$*" | tr '\n' ' ')"
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "${msg% }" >> "$MODULE_LOG" 2>/dev/null
+}
+
+# Keep the log from growing for ever: when it passes about 500 KB only the
+# last 2000 lines are kept. World-readable so the Syno_Toolbox window can show it.
+tb_log_trim() {
+    if [[ -f $MODULE_LOG ]] && [[ $(wc -c < "$MODULE_LOG") -gt 500000 ]]; then
+        tail -n 2000 "$MODULE_LOG" > "${MODULE_LOG}.tmp" && mv "${MODULE_LOG}.tmp" "$MODULE_LOG"
+    fi
+    chmod 644 "$MODULE_LOG" 2>/dev/null
+}
 
 #--------------------------------------------------------------------------
 # "Copying to the remote NAS is still running" marker, so the Syno_Toolbox
@@ -219,12 +243,12 @@ fs_backup_upload() {
     local login_response sid upload_response success
 
     if ! command -v curl >/dev/null 2>&1; then
-        echo -e "Error: curl not found - required for File Station API upload"
+        tb_log "Error: curl not found - required for File Station API upload"
         return 1
     fi
 
     if [[ -z $account || -z $password ]]; then
-        echo -e "Error: File Station account/password not configured for ${label}"
+        tb_log "Error: File Station account/password not configured for ${label}"
         return 1
     fi
 
@@ -241,7 +265,7 @@ fs_backup_upload() {
     sid=$(echo "$login_response" | grep -o '"sid":"[^"]*"' | cut -d'"' -f4)
 
     if [[ -z $sid ]]; then
-        echo -e "Error: File Station login failed for ${label} (${ip})\n${login_response}"
+        tb_log "Error: File Station login failed for ${label} (${ip})\n${login_response}"
         return 1
     fi
 
@@ -267,7 +291,7 @@ fs_backup_upload() {
         --data-urlencode "_sid=${sid}" >/dev/null
 
     if [[ $success != "true" ]]; then
-        echo -e "Error: File Station upload failed for ${label} (${ip})\n${upload_response}"
+        tb_log "Error: File Station upload failed for ${label} (${ip})\n${upload_response}"
         return 1
     fi
 
@@ -337,24 +361,25 @@ tb_write_sha256() {
 }
 
 #--------------------------------------------------------------------------
-# Upload send rate. The receiving NAS's nginx/synoscgi stalls on a large body
-# that arrives too fast, and how fast is too fast depends on the sender:
-#   DSM 7 NAS  2 MB/s    tested NAS to NAS (40 MiB body, full-size images)
-#   SRM router 500 KB/s  what is known to work from the router
-#   DSM 6 NAS  128 KB/s  tested from a DS218 on DSM 6: 128 KB/s works, 192 KB/s
-#                        and above stall after about 1.2 MB
-# TB_UPLOAD_RATE (curl syntax, e.g. 1m or 300k) overrides the default.
+# Upload send rate. The receiving NAS's nginx/synoscgi sometimes stalls on a
+# large body that arrives too fast, and how fast is too fast depends on the
+# sender. A config backup is only about 1 MB, so a low rate costs a few
+# seconds:
+#   DSM 7 NAS and SRM router  500 KB/s  (worked every time; 2 MB/s stalled in
+#                             3 of 6 router copies)
+#   DSM 6 NAS                 128 KB/s  (tested from a DS218 on DSM 6: 128 KB/s
+#                             works, 192 KB/s and above stall after ~1.2 MB)
+# TB_UPLOAD_RATE (curl syntax, e.g. 1m or 300k) overrides the default. An
+# upload that still stalls is retried once at 128 KB/s (see tb_backup_upload).
 # Sets TB_RATE (for curl) and TB_RATE_BPS (bytes per second, for --max-time).
 #--------------------------------------------------------------------------
 tb_upload_rate() {
     local r="${TB_UPLOAD_RATE:-}" n mult=1
     if [[ -z $r ]]; then
-        if [[ $os_name == "SRM" ]]; then
-            r="500k"
-        elif [[ $dsm -ge 7 ]]; then
-            r="2m"
-        else
+        if [[ $os_name != "SRM" && $dsm -lt 7 ]]; then
             r="128k"
+        else
+            r="500k"
         fi
     fi
     case "$r" in
@@ -394,12 +419,12 @@ tb_backup_upload() {
     local url response success message size maxtime
 
     if ! command -v curl >/dev/null 2>&1; then
-        echo -e "Error: curl not found - required for Syno_Toolbox backup transfer"
+        tb_log "Error: curl not found - required for Syno_Toolbox backup transfer"
         return 1
     fi
 
     if [[ -z $secret ]]; then
-        echo -e "Error: No shared secret configured - set one in Syno_Toolbox's Backup Transfer Settings on both NAS"
+        tb_log "Error: No shared secret configured - set one in Syno_Toolbox's Backup Transfer Settings on both NAS"
         return 1
     fi
 
@@ -418,21 +443,37 @@ tb_backup_upload() {
     local sha hdr=()
     sha="$(tb_sha256 "$file_path")"
     [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
-    t0=$(date +%s)
     # --limit-rate: see tb_upload_rate. --max-time is the time the file needs at
     # that rate plus 50% and a minute, so a slow-but-moving upload is not cut off.
-    response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
-        --limit-rate "$TB_RATE" \
-        --speed-limit 1024 --speed-time 20 -X POST \
-        -H "X-Toolbox-Secret: ${secret}" \
-        ${hdr[@]+"${hdr[@]}"} \
-        --data-binary "@${file_path}" \
-        "$url")
-    rc=$?
-    UPLOAD_SECS=$(( $(date +%s) - t0 ))
+    local attempt=1 retry_note="" rate_try="$TB_RATE" bps_try="$TB_RATE_BPS" t_all
+    t_all=$(date +%s)
+    while :; do
+        maxtime=$(( size / bps_try * 3 / 2 + 60 ))
+        t0=$(date +%s)
+        response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
+            --limit-rate "$rate_try" \
+            --speed-limit 1024 --speed-time 20 -X POST \
+            -H "X-Toolbox-Secret: ${secret}" \
+            ${hdr[@]+"${hdr[@]}"} \
+            --data-binary "@${file_path}" \
+            "$url")
+        rc=$?
+        # curl exit 28 = timed out or stalled. The receiver's nginx/synoscgi
+        # sometimes stalls a body that arrives too fast, and it discards an
+        # incomplete upload, so one retry at a slow rate is safe.
+        if [[ $rc -eq 28 && $attempt -eq 1 && $bps_try -gt 131072 ]]; then
+            tb_log "Syno_Toolbox transfer to ${label} (${ip}) stalled after $(( $(date +%s) - t0 ))s (rate limit ${rate_try}) - retrying once at 128 KB/s"
+            attempt=2; rate_try="128k"; bps_try=131072
+            retry_note=", retried at 128 KB/s"
+            sleep 2
+            continue
+        fi
+        break
+    done
+    UPLOAD_SECS=$(( $(date +%s) - t_all ))
 
     if [[ $rc -ne 0 ]]; then
-        echo -e "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)"
+        tb_log "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)"
         return 1
     fi
 
@@ -440,7 +481,7 @@ tb_backup_upload() {
 
     if [[ $success != "true" ]]; then
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
-        echo -e "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
+        tb_log "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
         return 1
     fi
 
@@ -452,6 +493,7 @@ tb_backup_upload() {
     else
         UPLOAD_VERIFIED=", NOT verified by receiver (older Syno_Toolbox?)"
     fi
+    UPLOAD_VERIFIED+="$retry_note"
 
     return 0
 }
@@ -459,7 +501,7 @@ tb_backup_upload() {
 
 #--------------------------------------------------------------------------
 # Copy the exported file to the remote NAS(es). Called in a detached copy of
-# this script ("remote_copy" mode below) - all output goes to toolbox.log.
+# this script ("remote_copy" mode below) - all output goes to this module's own log.
 
 nmb_lookup() {
     # nmblookup can hang for many seconds on an unreachable host
@@ -475,7 +517,7 @@ nmb_lookup() {
 }
 
 remote_copy_all() {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] config_backup: remote copy START ${File_Name}"
+    tb_log "[INFO] config_backup: remote copy START ${File_Name}"
     if [[ $dsm -ge 7 ]]; then
         nmblookup_cmd="/usr/local/bin/nmblookup"
     else
@@ -498,12 +540,12 @@ remote_copy_all() {
             if fs_backup_upload "$Remote_IP" "$Remote_HTTPS_Port" "$Remote_FS_User" \
                 "$Remote_FS_Pass" "$Remote_DIR" "${Target_DIR}/${File_Name}" \
                 "${Remote_Host:-$Remote_IP}"; then
-                echo "Upload successful to ${Remote_Host:-$Remote_IP} via File Station API"
+                tb_log "Upload successful to ${Remote_Host:-$Remote_IP} via File Station API"
             fi
         elif [[ $Remote_Method == "toolbox" ]]; then
             if tb_backup_upload "$Remote_IP" "$Remote_Toolbox_Port" "$Shared_Secret" \
                 "${Target_DIR}/${File_Name}" "$File_Name" "${Remote_Host:-$Remote_IP}"; then
-                echo "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
+                tb_log "Upload successful to ${Remote_Host:-$Remote_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
             fi
         else
             # Push backup to other device (safer for other device to pull backup from read only share)
@@ -528,22 +570,22 @@ remote_copy_all() {
                 if fs_backup_upload "$Remote2_IP" "$Remote2_HTTPS_Port" "$Remote2_FS_User" \
                     "$Remote2_FS_Pass" "$Remote2_DIR" "${Target_DIR}/${File_Name}" \
                     "${Remote2_Host:-$Remote2_IP}"; then
-                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via File Station API"
+                    tb_log "Upload successful to ${Remote2_Host:-$Remote2_IP} via File Station API"
                 fi
             elif [[ $Remote2_Method == "toolbox" ]]; then
                 if tb_backup_upload "$Remote2_IP" "$Remote2_Toolbox_Port" "$Shared_Secret" \
                     "${Target_DIR}/${File_Name}" "$File_Name" "${Remote2_Host:-$Remote2_IP}"; then
-                    echo "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
+                    tb_log "Upload successful to ${Remote2_Host:-$Remote2_IP} via Syno_Toolbox (${UPLOAD_SECS}s${UPLOAD_VERIFIED})"
                 fi
             else
                 # Push backup to other device (safer for other device to pull backup from read only share)
                 sudo -u "${Local2_User}" scp -P "${Remote2_Port}" "${Target_DIR}/${File_Name}" "${Remote2_User}@${Remote2_IP}:'${Remote2_DIR}/'"
             fi
         else
-            echo "Skipping 2nd remote backup as $Remote2_IP the same as Remote backup $Remote_IP"
+            tb_log "Skipping 2nd remote backup as $Remote2_IP the same as Remote backup $Remote_IP"
         fi
     fi
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] config_backup: remote copy FINISH ${File_Name}"
+    tb_log "[INFO] config_backup: remote copy FINISH ${File_Name}"
 }
 
 #--------------------------------------------------------------------------
@@ -551,9 +593,13 @@ remote_copy_all() {
 
 if [[ $( whoami ) != "root" ]]; then
 	echo -e "Error: This script must be run as sudo or root!"
+	tb_log "[ERROR] config_backup: must be run as root"
 	# Abort script because it isn't being run by root
 	exit 255
 fi
+
+# Trim this module's own log if it has grown large
+tb_log_trim
 
 
 #--------------------------------------------------------------------------
@@ -566,7 +612,7 @@ if [[ $1 == "remote_copy" ]]; then
     Target_DIR="$(dirname "$2")"
     File_Name="$(basename "$2")"
     if [[ ! -f "$2" ]]; then
-        echo "[$(date '+%Y-%m-%d %H:%M:%S')] [ERROR] config_backup: remote copy: file not found: $2"
+        tb_log "[ERROR] config_backup: remote copy: file not found: $2"
         exit 255
     fi
     remote_copy_all
@@ -582,6 +628,7 @@ fi
 if [[ ! -d "$Target_DIR" ]]; then
 	#echo -e "\nBackup path does not exist: \n${Target_DIR}"
 	echo -e "Backup path does not exist: ${Target_DIR}"
+	tb_log "[ERROR] config_backup: backup path does not exist: ${Target_DIR}"
 	exit 255
 fi
 
@@ -590,6 +637,7 @@ if [[ -f "${Target_DIR}/${File_Name}" ]]; then
 	#echo -e "Error: Backup file already exists: \n${Target_DIR}/${File_Name}"
 	echo -e "Error: Backup file already exists: ${Target_DIR}/${File_Name}"
 	echo "Backup already exists: ${File_Name}"
+	tb_log "config_backup: backup already exists: ${File_Name}"
 	#exit 255
 	exit
 else
@@ -602,12 +650,14 @@ fi
 if [[ ! -f "${Target_DIR}/${File_Name}" ]]; then
 	#echo -e "Error: Backup file not created: \n${Target_DIR}/${File_Name}"
 	echo -e "Error: Backup file not created: ${Target_DIR}/${File_Name}"
+	tb_log "[ERROR] config_backup: backup file not created: ${Target_DIR}/${File_Name}"
 	exit 255
 else
 	#echo "Synology configuration exported to $File_Name on $( hostname )"
 	#echo "Exported Synology configuration on $( hostname )"
 	#echo "Export successful on $( hostname )"
 	echo "Backup successful on $( hostname ): $File_Name"
+	tb_log "config_backup: backup successful: $File_Name"
 	# Checksum file next to the backup (<name>.dss.sha256)
 	tb_write_sha256 "${Target_DIR}/${File_Name}"
 fi
@@ -619,20 +669,20 @@ fi
 # Runs detached (see remote_copy_all above) so a slow or unreachable peer
 # can never hold up the caller - the Syno_Toolbox web request has only about
 # a minute before the browser reports "Request to api.cgi failed". Results
-# are written to toolbox.log.
+# are written to this module's own log (View Log).
 
 if [[ $Remote_Backup == "yes" || $Remote2_Backup == "yes" ]]; then
-    : "${TOOLBOX_LOG:=${VAR_DIR}/toolbox.log}"
     tb_copy_marker_set 0
     if command -v setsid >/dev/null 2>&1; then
         setsid "$BASH" "$SCRIPT_PATH" remote_copy "${Target_DIR}/${File_Name}" \
-            </dev/null >>"$TOOLBOX_LOG" 2>&1 &
+            </dev/null >>"$MODULE_LOG" 2>&1 &
     else
         "$BASH" "$SCRIPT_PATH" remote_copy "${Target_DIR}/${File_Name}" \
-            </dev/null >>"$TOOLBOX_LOG" 2>&1 &
+            </dev/null >>"$MODULE_LOG" 2>&1 &
     fi
     disown 2>/dev/null
-    echo "Copying backup to remote NAS in the background - see toolbox.log for the result"
+    echo "Copying backup to remote NAS in the background - see View Log for the result"
+    tb_log "config_backup: copying backup to remote NAS in the background"
 fi
 
 

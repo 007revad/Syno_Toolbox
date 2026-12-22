@@ -488,6 +488,28 @@ check)
     fi
     ;;
 
+getlog)
+    # Read-only: the last lines of one of the three backup modules' own
+    # logs. The module id is checked against a fixed list and the file
+    # name is built here, so no path from the request is ever used.
+    MODULE_ID="${PARAM[module_id]}"
+    case "$MODULE_ID" in
+    config_backup|synoboot_backup|mtd_backup) ;;
+    *)
+        json_response false "Unknown module" ""
+        exit 0
+        ;;
+    esac
+    MOD_LOG="${VAR_DIR}/${MODULE_ID}.log"
+    if [ -r "$MOD_LOG" ]; then
+        LOG_TEXT="$(tail -n 500 "$MOD_LOG" 2>/dev/null)"
+    else
+        LOG_TEXT=""
+    fi
+    LOG_JSON=$(printf '%s' "$LOG_TEXT" | "$PYTHON_BIN" -c 'import json,sys; print(json.dumps(sys.stdin.read().replace("\x00","")))')
+    echo "{\"success\":true, \"message\":\"\", \"result\":{\"log\":${LOG_JSON}}}"
+    ;;
+
 save)
     # PARAM[form_json] is a JSON object string built client-side by
     # main.js from every toggle/field in the panel, e.g.
