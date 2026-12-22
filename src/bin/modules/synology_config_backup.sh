@@ -13,7 +13,9 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.13-toolbox"
+scriptver="v1.1.14-toolbox"
+# v1.1.14-toolbox: upload send rate chosen per sender (DSM 7 2 MB/s, SRM 500 KB/s,
+# DSM 6 128 KB/s) and --max-time scaled to the file size and that rate.
 # v1.1.11-toolbox: remote copy runs detached with per-target logging and
 # connect/stall timeouts, so an unresponsive peer cannot hang the caller.
 # v1.1.8-toolbox: added "toolbox" remote copy method - transfers via a
@@ -335,6 +337,41 @@ tb_write_sha256() {
 }
 
 #--------------------------------------------------------------------------
+# Upload send rate. The receiving NAS's nginx/synoscgi stalls on a large body
+# that arrives too fast, and how fast is too fast depends on the sender:
+#   DSM 7 NAS  2 MB/s    tested NAS to NAS (40 MiB body, full-size images)
+#   SRM router 500 KB/s  what is known to work from the router
+#   DSM 6 NAS  128 KB/s  tested from a DS218 on DSM 6: 128 KB/s works, 192 KB/s
+#                        and above stall after about 1.2 MB
+# TB_UPLOAD_RATE (curl syntax, e.g. 1m or 300k) overrides the default.
+# Sets TB_RATE (for curl) and TB_RATE_BPS (bytes per second, for --max-time).
+#--------------------------------------------------------------------------
+tb_upload_rate() {
+    local r="${TB_UPLOAD_RATE:-}" n mult=1
+    if [[ -z $r ]]; then
+        if [[ $os_name == "SRM" ]]; then
+            r="500k"
+        elif [[ $dsm -ge 7 ]]; then
+            r="2m"
+        else
+            r="128k"
+        fi
+    fi
+    case "$r" in
+        *[kK]) mult=1024 ;;
+        *[mM]) mult=1048576 ;;
+        *[gG]) mult=1073741824 ;;
+    esac
+    n="${r%[kKmMgG]}"
+    if ! [[ $n =~ ^[0-9]+$ ]] || [[ $n -eq 0 ]]; then  # unusable override
+        r="128k"; n=128; mult=1024
+    fi
+    TB_RATE="$r"
+    TB_RATE_BPS=$(( n * mult ))
+}
+
+
+#--------------------------------------------------------------------------
 # Upload a file to a peer NAS running Syno_Toolbox, via that package's own
 # receive_backup endpoint (api.cgi) - a plain HTTPS POST of the raw file
 # bytes, authenticated by a shared secret (set once in Syno_Toolbox's
@@ -354,7 +391,7 @@ tb_write_sha256() {
 tb_backup_upload() {
     local ip="$1" port="$2" secret="$3"
     local file_path="$4" filename="$5" label="$6"
-    local url response success message
+    local url response success message size maxtime
 
     if ! command -v curl >/dev/null 2>&1; then
         echo -e "Error: curl not found - required for Syno_Toolbox backup transfer"
@@ -373,18 +410,19 @@ tb_backup_upload() {
     # 1 KB/s for 20 s) without capping a slow-but-moving one, so --max-time
     # can stay generous.
     local t0 rc
+    tb_upload_rate
+    size=$(wc -c < "$file_path" | tr -d ' ')
+    maxtime=$(( size / TB_RATE_BPS * 3 / 2 + 60 ))
     # Send the file's SHA-256 so the receiver can check what it got before it
     # keeps it. An older receiver ignores the header (no check, still stored).
     local sha hdr=()
     sha="$(tb_sha256 "$file_path")"
     [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
     t0=$(date +%s)
-    # --limit-rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls when
-    # a body of roughly 256 KB or more arrives at full LAN speed (reproduced NAS
-    # to NAS as well as from the router), but handles the same file when sent at
-    # a capped rate. 2 MB/s was tested NAS to NAS with a 40 MiB body (500 KB/s before).
-    response=$(curl -s -k --connect-timeout 10 --max-time 300 \
-        --limit-rate "${TB_UPLOAD_RATE:-2m}" \
+    # --limit-rate: see tb_upload_rate. --max-time is the time the file needs at
+    # that rate plus 50% and a minute, so a slow-but-moving upload is not cut off.
+    response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
+        --limit-rate "$TB_RATE" \
         --speed-limit 1024 --speed-time 20 -X POST \
         -H "X-Toolbox-Secret: ${secret}" \
         ${hdr[@]+"${hdr[@]}"} \

@@ -144,6 +144,41 @@ tb_write_sha256() {
     chown admin:administrators "${f}.sha256" 2>/dev/null
 }
 
+#--------------------------------------------------------------------------
+# Upload send rate. The receiving NAS's nginx/synoscgi stalls on a large body
+# that arrives too fast, and how fast is too fast depends on the sender:
+#   DSM 7 NAS  2 MB/s    tested NAS to NAS (40 MiB body, full-size images)
+#   SRM router 500 KB/s  what is known to work from the router
+#   DSM 6 NAS  128 KB/s  tested from a DS218 on DSM 6: 128 KB/s works, 192 KB/s
+#                        and above stall after about 1.2 MB
+# TB_UPLOAD_RATE (curl syntax, e.g. 1m or 300k) overrides the default.
+# Sets TB_RATE (for curl) and TB_RATE_BPS (bytes per second, for --max-time).
+#--------------------------------------------------------------------------
+tb_upload_rate() {
+    local r="${TB_UPLOAD_RATE:-}" n mult=1
+    if [[ -z $r ]]; then
+        if [[ $os_name == "SRM" ]]; then
+            r="500k"
+        elif [[ $dsm -ge 7 ]]; then
+            r="2m"
+        else
+            r="128k"
+        fi
+    fi
+    case "$r" in
+        *[kK]) mult=1024 ;;
+        *[mM]) mult=1048576 ;;
+        *[gG]) mult=1073741824 ;;
+    esac
+    n="${r%[kKmMgG]}"
+    if ! [[ $n =~ ^[0-9]+$ ]] || [[ $n -eq 0 ]]; then  # unusable override
+        r="128k"; n=128; mult=1024
+    fi
+    TB_RATE="$r"
+    TB_RATE_BPS=$(( n * mult ))
+}
+
+
 # Args: ip  https_port  secret  local_file_path  filename  label
 # Same function as synology_config_backup.sh, with transfer timeouts and a
 # capped send rate: the receiving NAS's nginx/synoscgi/api.cgi chain stalls
@@ -168,23 +203,42 @@ tb_backup_upload() {
 
     url="https://${ip}:${port}/webman/3rdparty/Syno_Toolbox/api.cgi?action=receive_backup&filename=$(tb_urlencode "$filename")"
 
+    tb_upload_rate
     size=$(wc -c < "$file_path" | tr -d ' ')
-    maxtime=$(( size / 400000 + 60 ))
+    maxtime=$(( size / TB_RATE_BPS * 3 / 2 + 60 ))
     # Send the file's SHA-256 so the receiver can check what it got before it
     # keeps it. An older receiver ignores the header (no check, still stored).
     local sha hdr=()
     sha="$(tb_sha256 "$file_path")"
     [[ -n $sha ]] && hdr=(-H "X-Toolbox-Sha256: ${sha}")
-    t0=$(date +%s)
-    response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
-        --limit-rate "${TB_UPLOAD_RATE:-2m}" \
-        --speed-limit 1024 --speed-time 20 -X POST \
-        -H "X-Toolbox-Secret: ${secret}" \
-        ${hdr[@]+"${hdr[@]}"} \
-        --data-binary "@${file_path}" \
-        "$url")
-    rc=$?
-    UPLOAD_SECS=$(( $(date +%s) - t0 ))
+    # --limit-rate: see tb_upload_rate. --max-time is the time the file needs at
+    # that rate plus 50% and a minute, so a slow-but-moving upload is not cut off.
+    local attempt=1 retry_note="" rate_try="$TB_RATE" bps_try="$TB_RATE_BPS" t_all
+    t_all=$(date +%s)
+    while :; do
+        maxtime=$(( size / bps_try * 3 / 2 + 60 ))
+        t0=$(date +%s)
+        response=$(curl -s -k --connect-timeout 10 --max-time "$maxtime" \
+            --limit-rate "$rate_try" \
+            --speed-limit 1024 --speed-time 20 -X POST \
+            -H "X-Toolbox-Secret: ${secret}" \
+            ${hdr[@]+"${hdr[@]}"} \
+            --data-binary "@${file_path}" \
+            "$url")
+        rc=$?
+        # curl exit 28 = timed out or stalled. The receiver's nginx/synoscgi
+        # sometimes stalls a body that arrives too fast, and it discards an
+        # incomplete upload, so one retry at a slow rate is safe.
+        if [[ $rc -eq 28 && $attempt -eq 1 && $bps_try -gt 131072 ]]; then
+            echo "Syno_Toolbox transfer to ${label} (${ip}) stalled after $(( $(date +%s) - t0 ))s (rate limit ${rate_try}) - retrying once at 128 KB/s" |& tee -a "$TOOLBOX_LOG"
+            attempt=2; rate_try="128k"; bps_try=131072
+            retry_note=", retried at 128 KB/s"
+            sleep 2
+            continue
+        fi
+        break
+    done
+    UPLOAD_SECS=$(( $(date +%s) - t_all ))
 
     if [[ $rc -ne 0 ]]; then
         echo -e "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: curl exit ${rc} after ${UPLOAD_SECS}s (peer not responding or transfer stalled)" |& tee -a "$TOOLBOX_LOG"
@@ -207,6 +261,7 @@ tb_backup_upload() {
     else
         UPLOAD_VERIFIED=", NOT verified by receiver (older Syno_Toolbox?)"
     fi
+    UPLOAD_VERIFIED+="$retry_note"
 
     return 0
 }
@@ -308,7 +363,11 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.9-toolbox"
+scriptver="v1.0.11-toolbox"
+# v1.0.11-toolbox: an upload that stalls is retried once at 128 KB/s.
+# v1.0.10-toolbox: upload send rate chosen per sender (DSM 7 2 MB/s, DSM 6 128 KB/s)
+# and --max-time scaled to the file size and that rate.
+# Also: one retry at 128 KB/s when an upload stalls.
 script=Synoboot_backup
 #repo="007revad/Synoboot_backup"
 #scriptname=synoboot_backup
@@ -411,9 +470,9 @@ if [[ "$check" == "yes" ]]; then
     for n in _synoboot _synoboot1 _synoboot2; do
         file_name="${baseprefix}${n}.img"
         if [[ -f "${bakpath}/$file_name" ]]; then
-            echo -e "$file_name already backed up" |& tee -a "$TOOLBOX_LOG"
+            echo -e "$file_name already backed up"
         else
-            echo -e "$file_name not backed up" |& tee -a "$TOOLBOX_LOG"
+            echo -e "$file_name not backed up"
         fi
     done
     # The Syno_Toolbox window keeps checking while this line is shown
