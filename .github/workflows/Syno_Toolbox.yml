@@ -399,7 +399,11 @@ jobs:
             # API leaves a disabled module out of getstate, so main.js never
             # shows its row, and main.js hides a tab that has no modules left
             # (Snapshots, CPU Usage). To change the list, edit SRM_DISABLED.
-            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase uninstall_active_insight schedule_ups_connected synoboot_backup mtd_backup seq_io shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button snapshot_check snapshot_shares cpu_usage btrfs_scrub_status_and_errors memory_info wol_status eth_speed network_mac check_http2 send_wol pkg_volumes"
+            SRM_DISABLED="ups_connected memtest_results low_current_spinup enable_secure_erase \
+              uninstall_active_insight schedule_ups_connected synoboot_backup mtd_backup seq_io \
+              shr_switch restore_fan_speed enable_ssh_root disable_ssh_root toggle_reset_button \
+              snapshot_check snapshot_shares cpu_usage btrfs_scrub_status_and_errors memory_info \
+              wol_status eth_speed network_mac check_http2 send_wol pkg_volumes vmm_resource_limits"
             manifest="$pkgdir/conf/modules.json"
             if [ ! -f "$manifest" ]; then
               echo "::error::conf/modules.json not found in package"

@@ -1,4 +1,5 @@
 v2.0.48
+- Added VMM Resource Limits module. Thanks @vnxme
 - Bug fix for logging HTML 404 page's content when DSM/SRM Config, Synoboot or MTD backups are set to copy the backup to another Synology and Syno Toolbox isn't installed on the Synology.
 
 v2.0.47

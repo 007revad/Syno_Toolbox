@@ -467,8 +467,10 @@
       "trigger": "on_save",
       "live": false,
       "run_args": ["update"],
-      "disable_args": null,
-      "check_args": ["check"]
+      "disable_args": ["restore"],
+      "check_args": ["check"],
+      "requires": { "min_dsm_major": 7, "arch": "x86_64" },
+      "note": "Script reads vmm_resource_limits_cpu_ratio and vmm_resource_limits_max_networks from toolbox.conf (written by Save from the two number boxes); empty = automatic. run_args update applies them to virtualization.conf, disable_args restore puts the settings back as they were before the first update. rerun_on_change re-applies when a box is edited while the toggle stays on. Everything the user must see goes to stdout, because Save only captures stdout."
     },
     {
       "id": "restore_fan_speed",
