@@ -344,7 +344,8 @@ wait
 # Log of every port checked (overwritten each run), next to toolbox.conf
 log_file="$(dirname "$toolbox_conf")/check_internet_access.log"
 if ! { : > "$log_file"; } 2>/dev/null; then log_file=/dev/null; fi
-echo -e "\nCheck run $(date '+%Y-%m-%d %H:%M:%S'): ${#ports[@]} ports to check over IPv4 and IPv6" >> "$log_file"
+#echo -e "\nCheck run $(date '+%Y-%m-%d %H:%M:%S'): ${#ports[@]} ports to check over IPv4 and IPv6" >> "$log_file"
+echo "Check run $(date '+%Y-%m-%d %H:%M:%S'): ${#ports[@]} ports to check over IPv4 and IPv6" >> "$log_file"
 
 # Per address family counts and the IP address the checker saw
 declare -A n_ok=() n_open=() fam_ip=()
