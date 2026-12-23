@@ -4,7 +4,7 @@
 # Lists volumes packages are installed on
 #
 # Always prints something and exits 0 - api.cgi's run action
-# treats empty output as a failure. 
+# treats empty output as a failure.
 #----------------------------------------------------------
 
 fail(){ 
