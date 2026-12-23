@@ -273,8 +273,16 @@ tb_backup_upload() {
 
     if [[ $success != "true" ]]; then
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
-        tb_say "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
-        if [[ $message == *"path not set on"* || $message == "Backup folder "*"not found on"* ]]; then
+        if [[ -z $message ]]; then
+            if [[ ${response,,} == *"<html"* || ${response,,} == *"<!doctype"* ]]; then
+                message="peer sent back a web page, not a Syno_Toolbox reply - is Syno_Toolbox installed (and up to date) on it?"
+            else
+                # Not JSON we understand: show a short one-line sample only
+                message="unexpected reply: $(echo "$response" | tr -s '[:space:]' ' ' | cut -c1-120)"
+            fi
+        fi
+        tb_say "${Error}Error:${Off} Syno_Toolbox transfer to ${label} (${ip}) failed: ${message}"
+        if [[ $message == *"path not set on"* || $message == "peer sent back a web page"* || $message == "Backup folder "*"not found on"* ]]; then
             TB_SKIP_PEERS+="${ip}:${port} "
             tb_log "[INFO] Skipping the rest of the files for ${label} (${ip}) in this run"
         fi
@@ -391,7 +399,8 @@ if [[ $1 == "push_queue" && -f $2 ]]; then
     exit 0
 fi
 
-scriptver="v1.0.13-toolbox"
+scriptver="v1.0.14-toolbox"
+# v1.0.14-toolbox: a web page (or other non-JSON reply) from a peer is logged as one short line.
 # v1.0.13-toolbox: a peer that reports its backup path is not set is skipped for the rest of the run.
 # v1.0.12-toolbox: logs only to its own synoboot_backup.log (View Log button).
 # v1.0.11-toolbox: an upload that stalls is retried once at 128 KB/s.

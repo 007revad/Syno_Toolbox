@@ -13,7 +13,8 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.16-toolbox"
+scriptver="v1.1.17-toolbox"
+# v1.1.17-toolbox: a web page (or other non-JSON reply) from a peer is logged as one short line.
 # v1.1.16-toolbox: logs only to its own config_backup.log (View Log button).
 # v1.1.15-toolbox: config backups send at 500 KB/s on DSM 7 and SRM (128 KB/s on
 # DSM 6), and an upload that stalls is retried once at 128 KB/s.
@@ -481,7 +482,15 @@ tb_backup_upload() {
 
     if [[ $success != "true" ]]; then
         message=$(echo "$response" | grep -o '"message":"[^"]*"' | cut -d'"' -f4)
-        tb_log "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: ${message:-$response}"
+        if [[ -z $message ]]; then
+            if [[ ${response,,} == *"<html"* || ${response,,} == *"<!doctype"* ]]; then
+                message="peer sent back a web page, not a Syno_Toolbox reply - is Syno_Toolbox installed (and up to date) on it?"
+            else
+                # Not JSON we understand: show a short one-line sample only
+                message="unexpected reply: $(echo "$response" | tr -s '[:space:]' ' ' | cut -c1-120)"
+            fi
+        fi
+        tb_log "Error: Syno_Toolbox transfer to ${label} (${ip}) failed: ${message}"
         return 1
     fi
 
