@@ -469,8 +469,25 @@
       "run_args": ["update"],
       "disable_args": ["restore"],
       "check_args": ["check"],
+      "rerun_on_change": true,
+      "reapply_on_install": true,
       "requires": { "min_dsm_major": 7, "arch": "x86_64" },
       "note": "Script reads vmm_resource_limits_cpu_ratio and vmm_resource_limits_max_networks from toolbox.conf (written by Save from the two number boxes); empty = automatic. run_args update applies them to virtualization.conf, disable_args restore puts the settings back as they were before the first update. rerun_on_change re-applies when a box is edited while the toggle stays on. Everything the user must see goes to stdout, because Save only captures stdout."
+    },
+    {
+      "id": "restore_vmm_resource_limits",
+      "category": "tools",
+      "name": "Restore VMM Resource Limits",
+      "control": "toggle-display",
+      "script": "bin/modules/vmm_resource_limits.sh",
+      "trigger": "on_save",
+      "live": true,
+      "run_args": ["restore"],
+      "disable_args": null,
+      "check_args": null,
+      "hidden_row": true,
+      "requires": { "min_dsm_major": 7, "arch": "x86_64" },
+      "note": "Not a rendered row. preuninst runs it through the setuid helper (run restore_vmm_resource_limits) so uninstalling Syno_Toolbox puts virtualization.conf back as it was. It touches only virtualization.conf - the vmm_resource_limits_* keys stay in toolbox.conf. trigger:on_save + live:true only keep run_boot_modules.sh and Save's enable-diff from ever touching it (same reasoning as pkg_updates)."
     },
     {
       "id": "restore_fan_speed",

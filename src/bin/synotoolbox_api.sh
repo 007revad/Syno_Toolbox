@@ -499,6 +499,46 @@ run_cleanup_incomplete_backups() {
     "$s" >> "$TOOLBOX_LOG" 2>&1
 }
 
+# ---------------------------------------------------------------------
+# Re-applying settings after a reinstall.
+#
+# Some modules change a file that isn't Syno_Toolbox's (VMM Resource
+# Limits edits VMM's virtualization.conf). preuninst puts that file back
+# as it was, but the module's keys - and its enabled state - stay in
+# toolbox.conf, so after a reinstall the toggle would show "on" while the
+# file is back at VMM's defaults, and Save wouldn't re-apply it (the
+# toggle hasn't changed).
+#
+# Every module with "reapply_on_install": true in the manifest that is
+# enabled in toolbox.conf has its run_args run again by postinst (run
+# reapply_modules, via the setuid helper on DSM 7). It is safe to repeat:
+# the module scripts only change what differs, so an upgrade, where
+# nothing was restored, finds nothing to do.
+# ---------------------------------------------------------------------
+reapply_module_ids() {
+    jq -r '.modules[] | select(.reapply_on_install == true) | .id' "$MANIFEST"
+}
+REAPPLIED=0
+
+reapply_modules() {
+    local id idx out
+    REAPPLIED=0
+    for id in $(reapply_module_ids); do
+        idx="$(find_module_index "$id")" || continue
+        if module_disabled "$idx" || module_unsupported "$idx"; then
+            echo "Syno_Toolbox: reapply ${id}: module disabled or unsupported on this NAS - skipped" >> "$TOOLBOX_LOG"
+            continue
+        fi
+        tb_is_enabled "$id" || continue
+        if out="$(run_module_script "$id" run_args 2>&1)"; then
+            REAPPLIED=$((REAPPLIED + 1))
+            echo "Syno_Toolbox: reapply ${id}: ${out}" >> "$TOOLBOX_LOG"
+        else
+            echo "Syno_Toolbox: reapply ${id} FAILED: ${out}" >> "$TOOLBOX_LOG"
+        fi
+    done
+}
+
 case "$ACTION" in
 
 selfheal)
@@ -1049,6 +1089,15 @@ run)
         # helper's one_arg whitelist - see synotoolbox-helper.c.
         run_cleanup_incomplete_backups
         printf '{"success":true,"result":"done"}\n'
+        exit 0
+    fi
+
+    if [[ "$MODULE_ID" == "reapply_modules" ]]; then
+        # Not a real module id - called by postinst after
+        # restore_schedule_state (via the setuid helper on DSM7, directly
+        # on DSM6/SRM). One arg only, same as above. Always exits 0.
+        reapply_modules
+        printf '{"success":true,"result":"reapplied %d"}\n' "$REAPPLIED"
         exit 0
     fi
 

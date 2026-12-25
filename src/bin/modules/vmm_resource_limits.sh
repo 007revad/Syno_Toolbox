@@ -94,10 +94,11 @@ show_config() {
     cpu="$(read_value "$1" "$CPU_KEY")" || fail "Could not read the VMM CPU commit ratio"
     networks="$(read_value "$1" "$NETWORK_KEY")" || fail "Could not read the VMM virtual network limit"
     threads="$(cpu_threads)"
-    line="CPU Ratio: $cpu   Max Networks: $networks   CPU Threads: $threads"
+    line="CPU Ratio: $cpu   CPU Threads: $threads"
     if [[ "$cpu" =~ ^[1-9][0-9]*$ && "$threads" -gt 0 ]]; then
-        line+="   vCPU limit: $(( threads * cpu ))"
+        line+="   vCPU limit (threads x ratio): $(( threads * cpu ))"
     fi
+    line+="   Max Networks: $networks"
     echo "$line"
 }
 

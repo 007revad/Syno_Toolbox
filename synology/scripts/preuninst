@@ -95,4 +95,22 @@ else
     fi
 fi
 
+# VMM Resource Limits: put virtualization.conf back as it was before
+# Syno_Toolbox first changed it (the hidden restore_vmm_resource_limits
+# module runs vmm_resource_limits.sh restore). Only virtualization.conf is
+# touched: the vmm_resource_limits_* keys, and the module's enabled state,
+# stay in toolbox.conf like every other setting. Nothing to do on DSM 6/SRM,
+# where the module is not supported. It is a no-op ("Nothing to restore")
+# when Syno_Toolbox never changed anything, or VMM is not installed.
+# Same reason as above for going through the helper: only root can write
+# virtualization.conf. An upgrade has already exited above, so the
+# overrides survive that.
+if [ "$dsm" -ge 7 ]; then
+    HELPER="${BIN_DIR}/helper/synotoolbox-helper"
+    if [ -u "$HELPER" ]; then
+        result="$("$HELPER" run restore_vmm_resource_limits 2>&1)"
+        log_message "preuninst: restore_vmm_resource_limits via helper: ${result}"
+    fi
+fi
+
 exit 0

@@ -38,8 +38,8 @@ log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [INFO] cleanup_incomplete_backups: 
 bakpath="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" synoboot_backup_path)"
 
 # No folder configured: nothing was ever stored, nothing to clean.
-# Configured but not reachable right now (volume not mounted yet): leave the
-# key unset so the next update tries again.
+# Configured but not reachable right now (volume not mounted yet): leave
+# the key unset so the next update tries again.
 if [[ -n $bakpath ]]; then
     if [[ ! -d $bakpath ]]; then
         log "backup folder not found, skipped: $bakpath"

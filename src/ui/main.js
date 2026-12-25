@@ -1606,11 +1606,21 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 // Empty = automatic (VMM's own default). Saved to toolbox.conf
                 // as vmm_resource_limits_cpu_ratio / _max_networks; the script
                 // reads and validates them from there.
-                return '<label>CPU commit ratio: <input type="number" class="tb-vmm-cpu" min="1" step="1" placeholder="Automatic" ' +
-                    'value="' + Ext.util.Format.htmlEncode(f.cpu_ratio || "") + '" style="width:90px;"></label> (Basic 2× / Pro 4×) ' +
-                    '<label>Maximum virtual networks: <input type="number" class="tb-vmm-networks" min="1" step="1" placeholder="Automatic" ' +
-                    'value="' + Ext.util.Format.htmlEncode(f.max_networks || "") + '" style="width:90px;"></label> (Basic 4 / Pro 4096)' +
-                    '<div>Leave a box empty for VMM\'s automatic default. Switching this off and saving restores the original settings. These undocumented settings do not increase physical hardware capacity.</div>';
+                // Both settings are drop-downs (Automatic = empty). A saved
+                // value that is not in a list is added so it is never lost.
+                var vmmSelect = function(cls, vals, cur) {
+                    cur = String(cur || "");
+                    vals = vals.slice();
+                    if (cur !== "" && vals.indexOf(cur) === -1) { vals.push(cur); }
+                    return '<select class="' + cls + '">' + vals.map(function(v) {
+                        return '<option value="' + Ext.util.Format.htmlEncode(v) + '"' + (v === cur ? " selected" : "") + '>' +
+                            (v === "" ? "Automatic" : Ext.util.Format.htmlEncode(v)) + '</option>';
+                    }).join("") + '</select>';
+                };
+                return '<label>CPU commit ratio:</label> ' +
+                    vmmSelect("tb-vmm-cpu", ["", "1", "2", "3", "4", "5", "6", "7", "8", "10", "12", "16"], f.cpu_ratio) +
+                    '<label style="margin-left:24px;">Maximum virtual networks:</label> ' +
+                    vmmSelect("tb-vmm-networks", ["", "4", "8", "16", "32", "64", "128", "256", "512", "1024", "2048", "4096"], f.max_networks);
 
             case "toggle-schedule":
                 return this.renderHourSelect(mod.schedule && mod.schedule.default_repeat_hour, f.hour);
