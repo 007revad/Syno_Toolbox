@@ -19,7 +19,7 @@ if [[ "$dsm" -ge "7" ]]; then
         # Local UPS connected via USB or Serial
         UPS_SERVER="ups"
     else
-        echo "UPS not configured!"
+        echo "WARNING: UPS not configured!"
         #exit 3
         exit 0
     fi
@@ -35,7 +35,7 @@ else
         # Local UPS connected via USB or Serial
         UPS_SERVER="ups"
     else
-        echo "UPS not configured!"
+        echo "WARNING: UPS not configured!"
         #exit 3
         exit 0
     fi
