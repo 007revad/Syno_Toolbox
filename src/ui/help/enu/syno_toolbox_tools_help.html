@@ -325,6 +325,53 @@
         </div>
 
         <div class="section">
+            <h4 style="color:#1B8AED;">VMM Resource Limits</h4>
+            <p>
+                Changes two limits in Virtual Machine Manager (VMM) that Synology doesn't
+                document or let you change. Leave a box on <strong>Automatic</strong>
+                to keep VMM's own default for that setting.
+            </p>
+            <ul>
+                <li>
+                    <strong>CPU commit ratio</strong> is how many virtual CPUs VMM allows for
+                    each CPU thread on your Synology, counting all your running virtual
+                    machines together. VMM's default is 2 on Basic and 4 on Pro.
+                    The tool's status area shows your CPU threads and the resulting
+                    vCPU limit (threads x ratio).
+                    <ul>
+                        <li>A higher ratio lets you run more, or bigger, virtual machines
+                        at the same time, but they all share the same CPU so they will be
+                        slower when they are busy.</li>
+                        <li>A ratio of 1 stops VMM from allocating more virtual CPUs than
+                        your Synology has CPU threads.</li>
+                    </ul>
+                </li>
+                <li>
+                    <strong>Maximum virtual networks</strong> is how many virtual networks VMM
+                    lets you create, including the Default VM Network. VMM's default is 4
+                    on Basic and 4096 on Pro.
+                </li>
+            </ul>
+            <p>
+                Enable and click <strong>Save</strong> to apply your choices, and click
+                <strong>Save</strong> again after changing a choice. Disable and click
+                <strong>Save</strong> to put VMM's settings back to what they were before
+                Syno Toolbox first changed them.
+            </p>
+            <ul>
+                <li>This does not add any real CPU capacity. It only changes what VMM allows.</li>
+                <li>The limits are checked when you power on a virtual machine or create a
+                virtual network. Virtual machines and networks that already exist are not
+                stopped or removed if you lower a limit or restore the defaults.</li>
+                <li>Uninstalling Syno Toolbox restores VMM's settings. If it was enabled,
+                installing Syno Toolbox again applies your saved choices again.</li>
+            </ul>
+            The tool's status area shows the CPU commit ratio and maximum networks VMM is
+            currently set to.<br>
+            Requires DSM 7 on an Intel or AMD CPU with VMM installed.
+        </div>
+
+        <div class="section">
             <h4 style="color:#1B8AED;">Restore RS3621 Fan Speed</h4>
             <p>
                 Restore RS3621xs+ and RS3621RPxs Quiet mode and Cool mode fan speeds back to 
