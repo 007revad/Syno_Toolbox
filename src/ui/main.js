@@ -347,6 +347,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '        <div class="tb-backupset-context"></div>',
             '        <label>Shared secret:</label> <input type="text" class="tb-backupset-secret" autocomplete="off" placeholder="No secret set" style="width:220px;">',
             '        <div class="tb-backupset-hint">Authenticates backup transfers between NAS running Syno Toolbox - set the same secret on every NAS involved.</div>',
+            '        <div class="tb-backupset-keep-wrap" style="border-top:1px dashed #ddd;margin-top:12px;padding-top:8px;">',
+            '          <label>Keep backups:</label> <select class="tb-backupset-keep"><option value="0">Unlimited</option><option value="10">Latest 10</option><option value="20">Latest 20</option><option value="30">Latest 30</option></select>',
+            '          <div class="tb-backupset-hint">Per NAS and DSM version, including backups received from other NAS. Older ones are deleted after the next backup.</div>',
+            '        </div>',
             '        <div class="tb-remote-block" data-prefix="remote_" style="border-top:1px dashed #ddd;margin-top:12px;padding-top:8px;">',
             '          <label><input type="checkbox" class="tb-remote-backup"> Remote backup</label>',
             '          <div class="tb-remote-fields" style="margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:6px;">',
@@ -521,6 +525,8 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         this.backupsetStatusEl = el.querySelector(".tb-backupset-status");
         this.backupsetSpinnerEl = el.querySelector(".tb-backupset-spinner");
         this.backupsetSecretInput = el.querySelector(".tb-backupset-secret");
+        this.backupsetKeepWrap = el.querySelector(".tb-backupset-keep-wrap");
+        this.backupsetKeepSelect = el.querySelector(".tb-backupset-keep");
         Ext.fly(el.querySelector(".tb-backupset-close")).on("click", this.closeBackupSettings, this);
         Ext.fly(el.querySelector(".tb-backupset-save")).on("click", this.saveBackupSettings, this);
         Ext.fly(this.backupsetBackdrop).on("click", (function(ev) {
@@ -1210,6 +1216,11 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
 
         var secretEl = this.body.dom.querySelector(".tb-backup-secret");
         if (this.backupsetSecretInput) { this.backupsetSecretInput.value = secretEl ? secretEl.value : ""; }
+        // "Keep backups" only applies to DSM Configuration Backup
+        var keepEl = this.body.dom.querySelector(".tb-backup-keep");
+        this.backupsetKeepSelect.value = (keepEl && keepEl.value) || "0";
+        if (this.backupsetKeepSelect.selectedIndex < 0) { this.backupsetKeepSelect.value = "0"; }
+        this.backupsetKeepWrap.style.display = mod.id === "config_backup" ? "" : "none";
         if (this.backupsetStatusEl) { this.backupsetStatusEl.textContent = ""; }
         Ext.fly(this.backupsetBackdrop).addClass("open");
     },
@@ -1316,6 +1327,8 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         var secretEl = this.body.dom.querySelector(".tb-backup-secret");
         if (!secretEl) { this.closeBackupSettings(); return; }
         secretEl.value = this.backupsetSecretInput ? this.backupsetSecretInput.value : "";
+        var keepEl = this.body.dom.querySelector(".tb-backup-keep");
+        if (keepEl && this.backupsetActiveModId === "config_backup") { keepEl.value = this.backupsetKeepSelect.value; }
 
         var saveBtn = this.backupsetBackdrop.querySelector(".tb-backupset-save");
         saveBtn.disabled = true;
@@ -1710,6 +1723,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
     renderConfigBackupControls: function(mod, f) {
         return this.renderFrequencySelect(mod.schedule && mod.schedule.default_frequency, f.frequency) +
             '<input type="hidden" class="tb-backup-secret" value="' + Ext.util.Format.htmlEncode(f.shared_secret || "") + '">' +
+            '<input type="hidden" class="tb-backup-keep" value="' + Ext.util.Format.htmlEncode(f.keep_qty || "0") + '">' +
             '<div style="width:100%;display:flex;align-items:center;gap:8px;">' +
             '<label>Backup destination path:</label>' +
             '<input type="text" class="tb-target-dir" placeholder="/volume1/backup" value="' + Ext.util.Format.htmlEncode(f.target_dir || "") + '" style="width:200px;">' +
@@ -2368,6 +2382,9 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
 
                 var secretEl = rowEl.querySelector(".tb-backup-secret");
                 if (secretEl) { form[id + "_shared_secret"] = secretEl.value; }
+
+                var keepEl = rowEl.querySelector(".tb-backup-keep");
+                if (keepEl) { form[id + "_keep_qty"] = keepEl.value; }
 
                 // The two remote blocks live in the Settings modal now (a
                 // page-level singleton), not in this row - see

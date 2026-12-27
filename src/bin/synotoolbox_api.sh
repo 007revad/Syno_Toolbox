@@ -443,6 +443,42 @@ restore_schedule_state() {
     done
 }
 
+# Writes one timestamped line to config_backup's own log
+tb_config_log() {
+    local log="${VAR_DIR}/config_backup.log"
+    printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log" 2>/dev/null
+    chmod 644 "$log" 2>/dev/null
+}
+
+# tb_prune_backups is also in synology_config_backup.sh - keep the two in step
+# Keep the newest $3 config backups with the same NAS name and DSM version-build
+# as the new backup $2, in folder $1 (0 = unlimited)
+tb_prune_backups() {
+
+    # NOTE: If you edit this also edit tb_prune_backups() in synologoy_config_backup.sh
+
+    local dir="$1" new="$2" keep="$3" host ver f base i
+    local re='^(.+)_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}_([0-9]+\.[0-9]+-[0-9]+)\.dss$'
+    local mine=()
+    [[ -d $dir && $keep =~ ^[1-9][0-9]*$ && $new =~ $re ]] || return 0
+    host="${BASH_REMATCH[1]}" ver="${BASH_REMATCH[2]}"
+    # Glob order is name order, which is date order for one hostname
+    for f in "$dir/${host}_"*"_${ver}.dss"; do
+        base="${f##*/}"
+        [[ -f $f && $base =~ $re && ${BASH_REMATCH[1]} == "$host" ]] && mine+=("$f")
+    done
+    for (( i = 0; i < ${#mine[@]} - keep; i++ )); do
+        # Never delete the new backup, even if the clock was wrong and it sorts first
+        [[ ${mine[i]##*/} == "$new" ]] && continue
+        if rm -f -- "${mine[i]}"; then
+            rm -f -- "${mine[i]}.sha256"
+            tb_config_log "config_backup: deleted old backup: ${mine[i]##*/} (keeping ${keep} for ${ver})"
+        else
+            tb_config_log "[ERROR] config_backup: could not delete: ${mine[i]##*/}"
+        fi
+    done
+}
+
 # ---------------------------------------------------------------------
 # SHA-256 of a file, printed as 64 lowercase hex characters (nothing is
 # printed if it can't be worked out). Uses sha256sum where there is one (DSM)
@@ -1013,6 +1049,13 @@ receive_backup)
     if [[ "$VERIFY_MSG" == *"verified (sha256)" ]]; then
         printf '%s  %s\n' "$PRESENTED_SHA256" "$FILENAME" > "${DEST}.sha256"
         chown admin:administrators "${DEST}.sha256" 2>/dev/null
+    fi
+
+    # Apply this NAS's "Keep backups" setting to the sender's backups. The
+    # function ignores anything that isn't a config backup filename.
+    if [[ "$TARGET_DIR_KEY" == "config_backup_target_dir" ]]; then
+        tb_config_log "config_backup: received backup: ${FILENAME}"
+        tb_prune_backups "$TARGET_DIR" "$FILENAME" "$(tb_get "config_backup_keep_qty" "0")"
     fi
 
     printf '{"success":true,"message":"%s"}\n' "$VERIFY_MSG"

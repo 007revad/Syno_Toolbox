@@ -13,7 +13,10 @@
 # Script verified at https://www.shellcheck.net/
 #--------------------------------------------------------------------------
 
-scriptver="v1.1.17-toolbox"
+scriptver="v1.1.18-toolbox"
+# v1.1.18-toolbox: deletes old backups (keeps latest N backups for the current DSM build and
+# hostname) where N is the number the user selected in Settings. Never deletes the new
+# backup. "Last backup" matches this NAS's name exactly. An empty export counts as failed.
 # v1.1.17-toolbox: a web page (or other non-JSON reply) from a peer is logged as one short line.
 # v1.1.16-toolbox: logs only to its own config_backup.log (View Log button).
 # v1.1.15-toolbox: config backups send at 500 KB/s on DSM 7 and SRM (128 KB/s on
@@ -106,6 +109,9 @@ Remote2_HTTPS_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backu
 # Only needed when config_backup_remote2_method="toolbox"
 Remote2_Toolbox_Port="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backup_remote2_toolbox_port)"
 [[ -z $Remote2_Toolbox_Port ]] && Remote2_Toolbox_Port="5001"
+
+# Number of latest backups to keep
+Keep_Qty="$(/usr/syno/bin/synogetkeyvalue "$TOOLBOX_CONF" config_backup_keep_qty)"
 
 # Absolute path of this script (relaunched detached for the remote copy)
 SCRIPT_PATH="$PKG_ROOT/target/bin/modules/synology_config_backup.sh"
@@ -204,13 +210,13 @@ if [[ $1 == "check" ]]; then
  
     host=$( hostname )
     latest_backup=""
-    #latest_backup="$(ls "$Target_DIR" | grep -i "$host" | tail -1 2>/dev/null)"
-    for f in "$Target_DIR"/*; do
-        base=$(basename "$f")  # SRM's busybox basename prints -- if "basename -- $f" is used
-        [[ $base == *.sha256 ]] && continue  # checksum file, not a backup
-        if [[ ${base,,} == *"${host,,}"* ]]; then
-            latest_backup="$base"
-        fi
+    # Exact NAS name, so "DiskStation" doesn't pick up "DiskStation2" backups.
+    # Glob order is name order, so the last match is the newest.
+    name_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}(_[0-9]+\.[0-9]+-[0-9]+)?\.dss$'
+    for f in "$Target_DIR/${host}_"*.dss; do
+        base="${f##*/}"
+        rest="${base#"${host}_"}"
+        [[ -f $f && $rest =~ $name_re ]] && latest_backup="$base"
     done
     if [[ -n "$latest_backup" ]]; then
         echo "Last backup: $latest_backup"
@@ -597,6 +603,37 @@ remote_copy_all() {
     tb_log "[INFO] config_backup: remote copy FINISH ${File_Name}"
 }
 
+
+#--------------------------------------------------------------------------
+# Keep the newest $3 config backups with the same NAS name and DSM version-build
+# as the new backup $2, in folder $1 (0 = unlimited)
+tb_prune_backups() {
+
+    # NOTE: If you edit this also edit tb_prune_backups() in synotoolbox_api.cgi
+
+    local dir="$1" new="$2" keep="$3" host ver f base i
+    local re='^(.+)_[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{4}_([0-9]+\.[0-9]+-[0-9]+)\.dss$'
+    local mine=()
+    [[ -d $dir && $keep =~ ^[1-9][0-9]*$ && $new =~ $re ]] || return 0
+    host="${BASH_REMATCH[1]}" ver="${BASH_REMATCH[2]}"
+    # Glob order is name order, which is date order for one hostname
+    for f in "$dir/${host}_"*"_${ver}.dss"; do
+        base="${f##*/}"
+        [[ -f $f && $base =~ $re && ${BASH_REMATCH[1]} == "$host" ]] && mine+=("$f")
+    done
+    for (( i = 0; i < ${#mine[@]} - keep; i++ )); do
+        # Never delete the new backup, even if the clock was wrong and it sorts first
+        [[ ${mine[i]##*/} == "$new" ]] && continue
+        if rm -f -- "${mine[i]}"; then
+            rm -f -- "${mine[i]}.sha256"
+            tb_log "config_backup: deleted old backup: ${mine[i]##*/} (keeping ${keep} for ${ver})"
+        else
+            tb_log "[ERROR] config_backup: could not delete: ${mine[i]##*/}"
+        fi
+    done
+}
+
+
 #--------------------------------------------------------------------------
 # Check that script is running as root
 
@@ -656,7 +693,8 @@ else
 fi
 
 # Check exported file created
-if [[ ! -f "${Target_DIR}/${File_Name}" ]]; then
+if [[ ! -s "${Target_DIR}/${File_Name}" ]]; then
+	rm -f -- "${Target_DIR}/${File_Name}"  # remove an empty export
 	#echo -e "Error: Backup file not created: \n${Target_DIR}/${File_Name}"
 	echo -e "Error: Backup file not created: ${Target_DIR}/${File_Name}"
 	tb_log "[ERROR] config_backup: backup file not created: ${Target_DIR}/${File_Name}"
@@ -669,6 +707,12 @@ else
 	tb_log "config_backup: backup successful: $File_Name"
 	# Checksum file next to the backup (<name>.dss.sha256)
 	tb_write_sha256 "${Target_DIR}/${File_Name}"
+fi
+
+
+# Prune old backups
+if [[ $Keep_Qty -gt 0 ]]; then
+    tb_prune_backups "$Target_DIR" "$File_Name" "$Keep_Qty"
 fi
 
 
