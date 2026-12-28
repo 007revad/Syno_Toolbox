@@ -237,6 +237,14 @@
                         secret used by all three backup tools, and it has
                         to be set to the same value on every NAS involved,
                         on both the sending and receiving side.</li>
+                        <li>Optionally set <strong>Keep backups</strong> in the
+                        <strong>Settings</strong> window to Latest 10, 20 or 30
+                        (the default is Unlimited). The limit applies separately
+                        to each NAS and each DSM version, so backups made by an
+                        older DSM build are never deleted to make room for newer
+                        ones. It also applies to backups received from other NAS,
+                        using this NAS's setting. Deletions are recorded in the
+                        log. Renamed or manually named files are left alone.</li>
                         <li>Optionally tick <strong>Remote backup</strong>
                         (and <strong>2nd remote backup</strong>) to also
                         send backups to another NAS, then choose it from
@@ -254,16 +262,6 @@
                         don't lose the destination just because it didn't
                         answer once.</li>
                     </ul>
-                </li>
-                <li>
-                    Optionally set <strong>Keep backups</strong> in the
-                    <strong>Settings</strong> window to Latest 10, 20 or 30
-                    (the default is Unlimited). The limit applies separately
-                    to each NAS and each DSM version, so backups made by an
-                    older DSM build are never deleted to make room for newer
-                    ones. It also applies to backups received from other NAS,
-                    using this NAS's setting. Deletions are recorded in the
-                    log. Renamed or manually named files are left alone.
                 </li>
             </ol>
         </div>
