@@ -810,6 +810,15 @@ discoverwol)
     fi
     ;;
 
+listsatellites)
+    # SRM only, so the setuid helper (DSM 7) is never involved
+    "$BASH" "${BIN_DIR}/satellite_info.sh" list
+    ;;
+
+satelliteinfo)
+    "$BASH" "${BIN_DIR}/satellite_info.sh" info "${1:-}"
+    ;;
+
 listshares)
     # Shared folder -> /volumeN/share path map, via synoshare.
     # Optional exclude regex as $1 (pipe-separated share names).

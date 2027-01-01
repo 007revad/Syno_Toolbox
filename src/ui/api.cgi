@@ -346,6 +346,31 @@ wolscanstatus)
     fi
     ;;
 
+listsatellites)
+    # Mesh satellites are SRM only (SRM's majorversion is 5)
+    if [[ "$dsm" -ge 6 ]]; then
+        json_response true "" "[]"
+    else
+        run_privileged listsatellites
+        if [ "$RUN_RC" -ne 0 ] || [ -z "$RUN_OUT" ]; then
+            log "[ERROR] listsatellites failed (rc=${RUN_RC}): ${RUN_OUT}"
+            json_response false "Could not list satellites" ""
+        else
+            echo "$RUN_OUT"
+        fi
+    fi
+    ;;
+
+satelliteinfo)
+    run_privileged satelliteinfo "${PARAM[serial]}"
+    if [ "$RUN_RC" -ne 0 ] || [ -z "$RUN_OUT" ]; then
+        log "[ERROR] satelliteinfo failed (rc=${RUN_RC}): ${RUN_OUT}"
+        json_response false "Could not read satellite information" ""
+    else
+        echo "$RUN_OUT"
+    fi
+    ;;
+
 listshares)
     run_privileged listshares
     if [ "$RUN_RC" -ne 0 ]; then

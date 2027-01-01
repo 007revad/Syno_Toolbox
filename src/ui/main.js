@@ -27,6 +27,8 @@ SYNO.SDS.Syno_Toolbox.apiCall = function(action, params, method, callback) {
     Ext.Ajax.request({
         url: SYNO.SDS.Syno_Toolbox.API_PATH,
         method: method || "GET",
+        // A satellite is read over SSH and also checks for an SRM update
+        timeout: action === "satelliteinfo" ? 90000 : 30000,
         params: Ext.apply({ action: action, _ts: new Date().getTime() }, params || {}),
         success: function(response) {
             var resp;
@@ -93,6 +95,12 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  .tb-inactive .tb-iframe { pointer-events:none; }',
             '  .tb-row { display:flex; align-items:flex-start; gap:12px; padding:10px 12px; border-bottom:1px solid #eee; }',
             '  .tb-row:last-child { border-bottom:none; }',
+            // Satellite rows look like Info rows but aren't .tb-row, so
+            // Save and wireRows don't treat them as modules
+            '  .tb-sat-row { padding:10px 12px 10px 62px; border-bottom:1px solid #eee; }',
+            '  .tb-sat-row:last-child { border-bottom:none; }',
+            '  .tb-sat-msg { padding:20px; color:#999; font-size:13px; }',
+            '  .tb-sat-select { padding:3px 5px; font-size:12px; border:1px solid #ccc; border-radius:3px; }',
             '  .tb-row-main { flex:1 1 auto; }',
             '  .tb-row-name { font-weight:bold; font-size:13px; }',
             '  .tb-row-controls { margin-top:6px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-size:12px; color:#555; }',
@@ -247,6 +255,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  </div>',
             '  <div class="tb-tabs">',
             '    <button type="button" class="tb-tab tb-tab-active" data-category="info">Info</button>',
+            '    <button type="button" class="tb-tab" data-category="satellite" style="display:none;">Satellite</button>',
             '    <button type="button" class="tb-tab" data-category="tools">Tools</button>',
             '    <button type="button" class="tb-tab" data-category="packages">Packages</button>',
             '    <button type="button" class="tb-tab" data-category="snapshots">Snapshots</button>',
@@ -256,6 +265,12 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             '  </div>',
             '  <div class="tb-list">',
             '    <div class="tb-panel tb-panel-active" data-panel="info"><div style="padding:20px;color:#999;">Loading&hellip;</div></div>',
+            '    <div class="tb-panel" data-panel="satellite">',
+            '      <div class="tb-pkg-bar">',
+            '        <select class="tb-sat-select"></select>',
+            '      </div>',
+            '      <div class="tb-sat-body"></div>',
+            '    </div>',
             '    <div class="tb-panel" data-panel="tools"></div>',
             '    <div class="tb-panel" data-panel="packages">',
             '      <div class="tb-pkg-bar">',
@@ -405,6 +420,10 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         this.listEl = el.querySelector(".tb-list");
         this.infoPanel = el.querySelector('.tb-panel[data-panel="info"]');
         this.toolsPanel = el.querySelector('.tb-panel[data-panel="tools"]');
+        this.satPanel = el.querySelector('.tb-panel[data-panel="satellite"]');
+        this.satSelect = el.querySelector(".tb-sat-select");
+        this.satBody = el.querySelector(".tb-sat-body");
+        Ext.fly(this.satSelect).on("change", this.loadSatelliteInfo, this);
         this.packagesPanel = el.querySelector('.tb-panel[data-panel="packages"]');
         this.cpuUsagePanel = el.querySelector('.tb-panel[data-panel="cpu_usage"]');
         this.helpPanel = el.querySelector('.tb-panel[data-panel="help"]');
@@ -601,6 +620,7 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
             Ext.fly(panelEl)[panelEl.getAttribute("data-panel") === category ? "addClass" : "removeClass"]("tb-panel-active");
         });
         if (category === "packages") { this.ensurePackagesLoaded(); }
+        if (category === "satellite") { this.ensureSatelliteLoaded(); }
         if (category === "snapshots") { this.ensureSnapshotsLoaded(); }
         if (category === "cpu_usage") { this.refreshCPUUsageDisplay(); }
         if (category === "help") { this.ensureHelpLoaded(); }
@@ -613,6 +633,59 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
         // legitimate overflow. Force it off specifically for this tab
         // instead of chasing an exact zero-overflow layout.
         this.listEl.style.overflow = (category === "cpu_usage" || category === "packages" || category === "snapshots") ? "hidden" : "";
+    },
+
+    // ---------------------------------------------------------------
+    // Satellite tab: SRM mesh satellites. The tab stays hidden unless the
+    // router has satellites in mesh.conf (reading that needs no SSH). A
+    // satellite is only contacted when the tab is showing, one at a time.
+    // satReqId discards a response that arrives after a newer request.
+    // ---------------------------------------------------------------
+    loadSatelliteList: function() {
+        this.satLoaded = false;
+        SYNO.SDS.Syno_Toolbox.apiCall("listsatellites", {}, (function(resp) {
+            if (!this.satSelect) { return; }
+            var list = (resp && resp.success && resp.result) || [];
+            var tabBtn = this.body.dom.querySelector('.tb-tab[data-category="satellite"]');
+            var previous = this.satSelect.value;
+            tabBtn.style.display = list.length ? "" : "none";
+            this.satSelect.innerHTML = list.map(function(s) {
+                // The default name already starts with the model, e.g. MR2200ac-XXXXXX
+                var label = s.name || s.serial;
+                return '<option value="' + Ext.util.Format.htmlEncode(s.serial) + '">' + Ext.util.Format.htmlEncode(label) + '</option>';
+            }).join("");
+            if (list.some(function(s) { return s.serial === previous; })) { this.satSelect.value = previous; }
+            var showing = this.satPanel.className.indexOf("tb-panel-active") !== -1;
+            if (showing && !list.length) { this.switchTab("info"); }
+            else if (showing) { this.loadSatelliteInfo(); }
+        }).createDelegate(this));
+    },
+
+    ensureSatelliteLoaded: function() {
+        if (this.satLoaded) { return; }
+        this.loadSatelliteInfo();
+    },
+
+    loadSatelliteInfo: function() {
+        var serial = this.satSelect.value;
+        var reqId = (this.satReqId = (this.satReqId || 0) + 1);
+        if (!serial) { return; }
+        this.satLoaded = true;
+        this.satBody.innerHTML = '<div class="tb-sat-msg">Loading\u2026</div>';
+        SYNO.SDS.Syno_Toolbox.apiCall("satelliteinfo", { serial: serial }, (function(resp) {
+            if (reqId !== this.satReqId || !this.satBody) { return; }
+            var result = resp && resp.success && resp.result;
+            if (!result || result.offline) {
+                var msg = result ? "Offline" : ((resp && resp.message) || "Could not read satellite information");
+                this.satLoaded = false;  // try again on the next visit
+                this.satBody.innerHTML = '<div class="tb-sat-msg">' + Ext.util.Format.htmlEncode(msg) + '</div>';
+                return;
+            }
+            this.satBody.innerHTML = result.sections.map(function(s) {
+                return '<div class="tb-sat-row"><div class="tb-row-name">' + Ext.util.Format.htmlEncode(s.name) +
+                    '</div><div class="tb-row-result tb-row-result-monospace">' + Ext.util.Format.htmlEncode(s.text) + '</div></div>';
+            }).join("");
+        }).createDelegate(this));
     },
 
     // ---------------------------------------------------------------
@@ -1508,6 +1581,8 @@ Ext.define("SYNO.SDS.Syno_Toolbox.MainWindow", {
                 this.loadSnapshots();
             }
         }
+
+        this.loadSatelliteList();
 
         this.pkgError = "";
         SYNO.SDS.Syno_Toolbox.apiCall("run", { module_id: "pkg_updates" }, (function(resp) {
