@@ -1,3 +1,9 @@
+v2.0.49
+- Changed Memory Information to show ECC corrected and uncorrected error counters.
+- Added SRM specific Help and About pages for SRM.
+- Bug fix for Snapshots and CPU Usage tabs appearing in SRM for a few seconds after installing or upgrading Syno Toolbox.
+- Bug fix for DSM Telnet Password of the Day showing as SRM Telnet Password of the Day in SRM.
+
 v2.0.48
 - Added an option to select how many DSM Configuration Backups to keep.
 - Added VMM Resource Limits module. Thanks @vnxme

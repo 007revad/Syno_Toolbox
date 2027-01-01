@@ -445,10 +445,29 @@ jobs:
               exit 1
             fi
             sed -i -e 's/v === "DSM"/v === "__KEEP_DSM__"/' -e 's/\bDSM\b/SRM/g' -e 's/v === "__KEEP_DSM__"/v === "DSM"/' "$js"
-            sed -i 's/\bDSM\b/SRM/g' "$manifest"
-            if [ -d "$pkgdir/ui/help" ]; then
-              find "$pkgdir/ui/help" -type f -name '*.html' -exec sed -i 's/\bDSM\b/SRM/g' {} +
-            fi
+            sed -i -e '/class="tb-tab" data-category="snapshots"/d' -e '/class="tb-tab" data-category="cpu_usage"/d' "$js"
+            sed -i '/Telnet Password/!s/\bDSM\b/SRM/g' "$manifest"
+
+            # SRM-specific Help and About pages replace the DSM ones, so no
+            # blanket DSM -> SRM sed is needed on them. Language folders
+            # (srm/help/enu etc.) are copied into the matching ui/help/ folder.
+            copy_srm_help() {
+              local src="$1" dst="$2" f
+              for f in syno_toolbox_overview.html syno_toolbox_tools_help.html; do
+                if [ ! -f "$src/$f" ]; then
+                  echo "::error::$src/$f is missing"
+                  exit 1
+                fi
+                cp "$src/$f" "$dst/$f"
+              done
+            }
+            copy_srm_help "$GITHUB_WORKSPACE/srm/help" "$pkgdir/ui/help"
+            for dir in "$GITHUB_WORKSPACE"/srm/help/*/; do
+              [ -d "$dir" ] || continue
+              lang=$(basename "$dir")
+              mkdir -p "$pkgdir/ui/help/$lang"
+              copy_srm_help "${dir%/}" "$pkgdir/ui/help/$lang"
+            done
 
             # Every script with a bash shebang (#!/bin/bash, #!/usr/bin/env bash)
             # uses the bundled bash. Files that don't start with "#!" (binaries)

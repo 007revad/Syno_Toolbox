@@ -32,7 +32,7 @@
       "category": "info",
       "name": "Memory Information",
       "control": "toggle-display",
-      "script": "bin/modules/get_mem_info.sh",
+      "script": "bin/modules/memory_info.sh",
       "trigger": "boot",
       "live": true,
       "run_args": [],
@@ -180,7 +180,7 @@
     {
       "id": "telnet_password",
       "category": "info",
-      "name": "DSM Telnet Password of the Day",
+      "name": "DSM Recovery Telnet Password of the Day",
       "control": "toggle-display",
       "script": "bin/modules/dsm_telnet_password.sh",
       "trigger": "boot",

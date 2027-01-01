@@ -3,8 +3,8 @@
 # Show installed memory information
 #--------------------------------------------------------------------
 
-scriptver="v1.0.0-toolbox"
-scriptname=get_mem_info
+scriptver="v1.0.1-toolbox"
+scriptname=memory_info
 
 # Check script is running on a Synology NAS
 if ! uname -a | grep -i synology >/dev/null; then
@@ -108,6 +108,34 @@ END {
     }
 }
 '
+
+# ECC memory error counters
+ce_total=0
+ue_total=0
+found=0
+since=""
+
+for mc in /sys/devices/system/edac/mc/mc[0-9]*; do
+    [[ -r $mc/ce_count && -r $mc/ue_count ]] || continue
+    read -r ce < "$mc/ce_count"
+    read -r ue < "$mc/ue_count"
+    (( ce_total += ce, ue_total += ue, found = 1 ))
+    if [[ -z $since && -r $mc/seconds_since_reset ]]; then
+        read -r since < "$mc/seconds_since_reset"
+    fi
+done
+
+if (( found )); then
+    echo ""
+    echo "Corrected errors: $ce_total"
+    echo "Uncorrected errors: $ue_total"
+    if [[ -n $since ]]; then
+        echo "Counting for: $(( since / 86400 )) days $(( since % 86400 / 3600 )) hours"
+    fi
+else
+    echo ""
+    echo "ECC error counters: not available"
+fi
 
 exit
 
